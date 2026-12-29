@@ -86,12 +86,13 @@
         "HAA_ENGINE_DLL",
         "HAA_WORKSPACE_ROOT",
         "HAA_ASSETS_DIR",
+        "HAA_STANDALONE",
         "NUGET_PACKAGES",
         "DOTNET_CLI_HOME"
       ]
     },
     "fs": {
-      "read": ["${dataDir}", "${pluginDir}", "/"],
+      "read": ["${dataDir}"],
       "write": ["${dataDir}"]
     }
   }

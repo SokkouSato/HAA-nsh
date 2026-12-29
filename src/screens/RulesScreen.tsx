@@ -77,7 +77,7 @@ export function RulesScreen() {
               testID="rules-filter-input"
               label="Filter Expression"
               value={supportFilterExpr()}
-              placeholder="is_friend == true && level >= 80"
+              placeholder="is_friend && level >= 80"
               onChange={(v) => setRuleExpression("filter", v)}
             />
             <If when={!supportFilterValidation().valid}>
@@ -104,7 +104,7 @@ export function RulesScreen() {
               testID="rules-score-input"
               label="Score Formula"
               value={supportScoreExpr()}
-              placeholder="level * 2 + skill_level * 15 + is_friend * 100"
+              placeholder="level * 2 + skill * 15 + is_friend * 100"
               onChange={(v) => setRuleExpression("score", v)}
             />
             <If when={!supportScoreValidation().valid}>
@@ -131,7 +131,7 @@ export function RulesScreen() {
               testID="rules-stop-input"
               label="Stop Expression"
               value={stopConditionExpr()}
-              placeholder="runs >= 3 || ap < 25"
+              placeholder="runs >= 3 || remaining_ap < 25"
               onChange={(v) => setRuleExpression("stop", v)}
             />
             <If when={!stopConditionValidation().valid}>
@@ -146,7 +146,7 @@ export function RulesScreen() {
           </View>
 
           <Text class="text-xs text-muted-foreground">
-            Operators: == != &gt;= &lt;= &gt; &lt; &amp;&amp; || ! and or not + - * / % ( )
+            Operators: == != ~= !~ &gt;= &lt;= &gt; &lt; &amp;&amp; || ! and or not + - * / % ( ) [ ]
           </Text>
         </UiCard>
 

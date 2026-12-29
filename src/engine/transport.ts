@@ -36,6 +36,7 @@ export interface EngineTransport {
 interface PendingRpc {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 export interface SubprocessLaunchConfig {
@@ -45,8 +46,9 @@ export interface SubprocessLaunchConfig {
 }
 
 /** Resolves live HAA-engine command from allowlisted environment variables when present. */
-export function resolveLiveLaunchConfig(): SubprocessLaunchConfig | null {
-  const env = process.env;
+export function resolveLiveLaunchConfig(
+  env: Record<string, string | undefined> = process.env,
+): SubprocessLaunchConfig | null {
   const dll = env.HAA_ENGINE_DLL;
   const root = env.HAA_WORKSPACE_ROOT;
   const assets = env.HAA_ASSETS_DIR;
@@ -56,7 +58,10 @@ export function resolveLiveLaunchConfig(): SubprocessLaunchConfig | null {
     return null;
   }
 
-  const baseArgs = ["rpc-stdio", "--standalone", "--allow-run"];
+  const baseArgs = ["rpc-stdio", "--allow-run"];
+  if (env.HAA_STANDALONE === "1") {
+    baseArgs.push("--standalone");
+  }
   if (root) {
     baseArgs.push("--root", root);
   }
@@ -86,6 +91,7 @@ export class SubprocessStdioTransport implements EngineTransport {
   constructor(
     private readonly config: SubprocessLaunchConfig,
     private readonly spawnImpl: SpawnLike = process.spawn,
+    private readonly defaultTimeoutMs = 15000,
   ) {}
 
   private ensureStarted(): Pick<ChildProcess, "on" | "write" | "end" | "kill"> {
@@ -108,8 +114,10 @@ export class SubprocessStdioTransport implements EngineTransport {
     });
     child.on("exit", ({ code, signal, error }) => {
       this.child = null;
+      (child as { dispose?: () => void }).dispose?.();
       const reason = error ?? `Engine exited (code=${code ?? "null"}, signal=${signal ?? "null"})`;
       for (const [, entry] of this.pending) {
+        clearTimeout(entry.timer);
         entry.reject(new Error(reason));
       }
       this.pending.clear();
@@ -121,36 +129,63 @@ export class SubprocessStdioTransport implements EngineTransport {
   private handleLine(rawLine: string): void {
     const trimmed = rawLine.trim();
     if (!trimmed) return;
-    let parsed: { id?: number; result?: unknown; error?: { message?: string; errorCode?: string } };
+    let parsed: { id?: number | null; result?: unknown; error?: { message?: string; errorCode?: string; code?: number } };
     try {
       parsed = JSON.parse(trimmed);
     } catch {
+      return;
+    }
+    if ((parsed.id === null || parsed.id === undefined) && parsed.error) {
+      const codeTag = parsed.error.errorCode ?? (parsed.error.code !== undefined ? String(parsed.error.code) : "");
+      const prefix = codeTag ? `[${codeTag}] ` : "";
+      const err = new Error(`${prefix}${parsed.error.message ?? "RPC error"}`);
+      for (const [, entry] of this.pending) {
+        clearTimeout(entry.timer);
+        entry.reject(err);
+      }
+      this.pending.clear();
       return;
     }
     if (typeof parsed.id !== "number") return;
     const entry = this.pending.get(parsed.id);
     if (!entry) return;
     this.pending.delete(parsed.id);
+    clearTimeout(entry.timer);
     if (parsed.error) {
-      const code = parsed.error.errorCode ? `[${parsed.error.errorCode}] ` : "";
-      entry.reject(new Error(`${code}${parsed.error.message ?? "RPC error"}`));
+      const codeTag = parsed.error.errorCode ?? (parsed.error.code !== undefined ? String(parsed.error.code) : "");
+      const prefix = codeTag ? `[${codeTag}] ` : "";
+      entry.reject(new Error(`${prefix}${parsed.error.message ?? "RPC error"}`));
     } else {
       entry.resolve(parsed.result);
     }
   }
 
-  private call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  private call<T>(method: string, params: Record<string, unknown> = {}, timeoutMs = this.defaultTimeoutMs): Promise<T> {
     const child = this.ensureStarted();
     const id = this.nextId++;
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
     return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const entry = this.pending.get(id);
+        if (!entry) return;
+        this.pending.delete(id);
+        entry.reject(new Error(`RPC call '${method}' timed out after ${timeoutMs}ms.`));
+      }, timeoutMs);
       this.pending.set(id, {
-        resolve: (value) => resolve(value as T),
-        reject,
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value as T);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+        timer,
       });
       try {
         child.write(payload + "\n");
       } catch (err) {
+        clearTimeout(timer);
         this.pending.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }
@@ -187,21 +222,24 @@ export class SubprocessStdioTransport implements EngineTransport {
   readEvents(afterSeq: number, limit: number, waitTimeoutMs: number, intentId?: string) {
     const params: Record<string, unknown> = { afterSeq, limit, waitTimeoutMs };
     if (intentId) params.intentId = intentId;
-    return this.call<EventsReadResult>("events.read", params);
+    return this.call<EventsReadResult>("events.read", params, Math.max(15000, waitTimeoutMs + 10000));
   }
 
   dispose(): void {
     this.closed = true;
     if (this.child) {
+      const child = this.child;
+      this.child = null;
       try {
-        this.child.end();
-        this.child.kill();
+        child.end();
+        child.kill();
+        (child as { dispose?: () => void }).dispose?.();
       } catch {
         // Ignore teardown races.
       }
-      this.child = null;
     }
     for (const [, entry] of this.pending) {
+      clearTimeout(entry.timer);
       entry.reject(new Error("Engine transport disposed."));
     }
     this.pending.clear();
@@ -283,6 +321,7 @@ export class InMemoryDemoTransport implements EngineTransport {
           options: ["choose_stage_AP", "challenge_goal", "select_team", "use_potion_prompt"],
           capabilities: {
             supportsFormation: true,
+            supportTargetNode: "Combat.SelectSupport",
             supportsCombatScript: true,
             supportsChallengeGoal: true,
             replacedHiddenOptions: [],
@@ -366,9 +405,11 @@ export class InMemoryDemoTransport implements EngineTransport {
       pipeName: "HAA_ENGINE_DEMO",
       appState: {
         ap: { value: 92, upperLimit: 120, updatedAtUtc: "2026-12-29T05:10:00Z", isFresh: true },
-        stone: { value: 145, updatedAtUtc: "2026-12-29T05:10:00Z", isFresh: true },
-        coin: { value: 1840000, updatedAtUtc: "2026-12-29T05:10:00Z", isFresh: true },
+        stone: 145,
+        coin: 1840000,
       },
+      activeIntentId: this.activeIntentId,
+      activeState: this.activeIntentId ? "Running" : null,
       activeRun: this.activeIntentId
         ? {
             intentId: this.activeIntentId,
@@ -419,7 +460,7 @@ export class InMemoryDemoTransport implements EngineTransport {
       minutesToFullMax: missing * 8,
       runs:
         runs > 0
-          ? [{ stageId: "coin.n3", label: "Coin Quest (AP 25)", apCost: cost, runs, subtotalAp: spent }]
+          ? [{ stageId: "coin.n3", label: "Coin Quest (AP 25)", count: runs, apCost: cost }]
           : [],
       totalSpentAp: spent,
       expectedRemainingAp: estMin - spent,

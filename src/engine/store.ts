@@ -18,6 +18,7 @@ import {
   type CompiledCommitment,
   type DiagnosticReport,
   type EngineStateSnapshot,
+  type EventsReadResult,
   getReplacedHiddenOptions,
   type InventoryItemRecord,
   type OptionValue,
@@ -44,6 +45,7 @@ export interface AppliedSupportPreset {
 let transport: EngineTransport | null = null;
 let pollActive = false;
 let storeEpoch = 0;
+let eventsReadChain: Promise<unknown> = Promise.resolve();
 
 function isTerminalRunState(state?: string | null): boolean {
   return state === "Succeeded" || state === "Failed" || state === "Stopped" || state === "OutcomeUnknown";
@@ -60,6 +62,7 @@ const activeTabSig = signal<ShellTab>("overview");
 const transportModeSig = signal<"live" | "demo">("demo");
 const connectedSig = signal(false);
 const busySig = signal(false);
+const cancelBusySig = signal(false);
 const errorSig = signal<string | null>(null);
 const statusTextSig = signal("Initializing");
 
@@ -96,6 +99,7 @@ export const activeTab = () => activeTabSig();
 export const transportMode = () => transportModeSig();
 export const isConnected = () => connectedSig();
 export const isBusy = () => busySig();
+export const isCancelBusy = () => cancelBusySig();
 export const lastError = () => errorSig();
 export const statusText = () => statusTextSig();
 export const engineState = () => stateSig();
@@ -134,8 +138,9 @@ export const stopConditionValidation = computed(() =>
 );
 
 export const hasOutcomeUnknown = computed(() => {
-  const active = stateSig()?.activeRun?.state;
-  const recent = stateSig()?.recentIntents?.some((r) => r.state === "OutcomeUnknown") ?? false;
+  const snap = stateSig();
+  const active = snap?.activeState ?? snap?.activeRun?.state;
+  const recent = snap?.recentIntents?.some((r) => r.state === "OutcomeUnknown") ?? false;
   return active === "OutcomeUnknown" || lastIntentStateSig() === "OutcomeUnknown" || recent;
 });
 
@@ -399,15 +404,7 @@ export function buildCurrentDraft(): RunDraft {
     const enabledCase =
       enabledSpec?.cases?.find((c) => c.name.toLowerCase() === "true")?.name ?? "true";
     options["haa_support_enabled"] = { value: enabledCase };
-
-    const presetSpec = cat?.options["haa_support_preset"];
-    if (presetSpec?.type === "input" && presetSpec.inputs && presetSpec.inputs.length > 0) {
-      options["haa_support_preset"] = {
-        inputs: { [presetSpec.inputs[0].name]: appliedPreset.presetId },
-      };
-    } else {
-      options["haa_support_preset"] = { value: appliedPreset.presetId };
-    }
+    options["haa_support_preset"] = { value: appliedPreset.presetId };
   }
 
   return {
@@ -424,27 +421,72 @@ export function buildCurrentDraft(): RunDraft {
   };
 }
 
+function mergeEvents(prev: RunEventRecord[], incoming: RunEventRecord[]): RunEventRecord[] {
+  if (incoming.length === 0) return prev;
+  const bySeq = new Map<number, RunEventRecord>();
+  for (const evt of prev) {
+    bySeq.set(evt.seq, evt);
+  }
+  for (const evt of incoming) {
+    bySeq.set(evt.seq, evt);
+  }
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq).slice(-200);
+}
+
+function serializedReadEvents(
+  limit: number,
+  waitTimeoutMs: number,
+  epoch = storeEpoch,
+  explicitAfterSeq?: number,
+): Promise<EventsReadResult> {
+  const run = async (): Promise<EventsReadResult> => {
+    if (epoch !== storeEpoch) {
+      return { events: [], nextAfterSeq: eventCursorSig(), hasMore: false, latestReceipt: null };
+    }
+    const t = getTransport();
+    const afterSeq = explicitAfterSeq ?? eventCursorSig();
+    const res = await t.readEvents(afterSeq, limit, waitTimeoutMs);
+    if (epoch !== storeEpoch) return res;
+    if (explicitAfterSeq === 0) {
+      eventsSig.set(mergeEvents([], res.events));
+      eventCursorSig.set(res.nextAfterSeq);
+    } else {
+      if (res.events.length > 0) {
+        eventsSig.update((prev) => mergeEvents(prev, res.events));
+      }
+      if (res.nextAfterSeq > eventCursorSig()) {
+        eventCursorSig.set(res.nextAfterSeq);
+      }
+    }
+    return res;
+  };
+  const next = eventsReadChain.then(run, run);
+  eventsReadChain = next.catch(() => undefined);
+  return next;
+}
+
 export async function refreshAll(): Promise<void> {
   const t = getTransport();
+  const epoch = storeEpoch;
   transportModeSig.set(t.mode);
   errorSig.set(null);
   busySig.set(true);
   try {
     const ping = await t.ping();
+    if (epoch !== storeEpoch) return;
     connectedSig.set(ping.ok);
-    const [cat, snap, diag, inv, ev] = await Promise.all([
+    const [cat, snap, diag, inv] = await Promise.all([
       t.catalog("zh_cn"),
       t.state(),
       t.diagnose(),
       t.inventoryQuery(),
-      t.readEvents(0, 100, 0),
+      serializedReadEvents(100, 0, epoch, 0),
     ]);
+    if (epoch !== storeEpoch) return;
     catalogSig.set(cat);
     stateSig.set(snap);
     diagnosticsSig.set(diag);
     inventorySig.set(inv.spaces.flatMap((s) => s.items));
-    eventsSig.set(ev.events);
-    eventCursorSig.set(ev.nextAfterSeq);
     if (cat.tasks.length > 0 && !cat.tasks.some((x) => x.entry === selectedTaskSig())) {
       selectedTaskSig.set(cat.tasks[0].entry);
     }
@@ -467,12 +509,7 @@ export async function pollEventsOnce(waitTimeoutMs = 5000): Promise<void> {
   if (pollActive) return;
   pollActive = true;
   try {
-    const t = getTransport();
-    const res = await t.readEvents(eventCursorSig(), 100, waitTimeoutMs);
-    if (res.events.length > 0) {
-      eventsSig.update((prev) => [...prev, ...res.events].slice(-200));
-      eventCursorSig.set(res.nextAfterSeq);
-    }
+    await serializedReadEvents(100, waitTimeoutMs, storeEpoch);
   } catch (err) {
     errorSig.set(err instanceof Error ? err.message : String(err));
   } finally {
@@ -507,24 +544,21 @@ export async function previewDraft(customDraft?: RunDraft): Promise<void> {
 }
 
 async function watchIntentUntilTerminal(intentId: string, epoch: number): Promise<void> {
-  const t = getTransport();
-  for (let i = 0; i < 30; i++) {
-    if (epoch !== storeEpoch) return;
+  for (let i = 0; i < 14400; i++) {
+    if (epoch !== storeEpoch || !transport) return;
     try {
-      const ev = await t.readEvents(eventCursorSig(), 100, 500);
-      if (epoch !== storeEpoch) return;
-      if (ev.events.length > 0) {
-        eventsSig.update((prev) => [...prev, ...ev.events].slice(-200));
-        eventCursorSig.set(resNextSeq(ev));
-      }
+      const ev = await serializedReadEvents(100, 500, epoch);
+      if (epoch !== storeEpoch || !transport) return;
       const matchEvt = [...ev.events].reverse().find((e) => e.intentId === intentId && isTerminalRunState(e.state));
-      const snap = await t.state();
-      if (epoch !== storeEpoch) return;
+      const snap = await getTransport().state();
+      if (epoch !== storeEpoch || !transport) return;
       stateSig.set(snap);
       const receiptState = ev.latestReceipt?.intentId === intentId ? ev.latestReceipt.terminalState : null;
+      const activeId = snap.activeIntentId ?? snap.activeRun?.intentId;
+      const activeState = snap.activeState ?? snap.activeRun?.state;
       const snapState =
-        snap.activeRun?.intentId === intentId
-          ? snap.activeRun.state
+        activeId === intentId
+          ? (activeState ?? null)
           : snap.recentIntents.find((r) => r.intentId === intentId)?.state ?? null;
       const resolved = matchEvt?.state ?? receiptState ?? snapState;
       if (resolved) {
@@ -535,13 +569,9 @@ async function watchIntentUntilTerminal(intentId: string, epoch: number): Promis
         }
       }
     } catch {
-      if (epoch !== storeEpoch) return;
+      if (epoch !== storeEpoch || !transport) return;
     }
   }
-}
-
-function resNextSeq(ev: { nextAfterSeq: number }): number {
-  return ev.nextAfterSeq;
 }
 
 export async function submitPreviewedRun(): Promise<void> {
@@ -561,11 +591,7 @@ export async function submitPreviewedRun(): Promise<void> {
       lastIntentIdSig.set(res.intentId ?? null);
       lastIntentStateSig.set(res.state ?? null);
       statusTextSig.set(`Submitted ${res.intentId ?? ""} (${res.state ?? "Pending"})`);
-      const ev = await t.readEvents(eventCursorSig(), 100, 0);
-      if (ev.events.length > 0) {
-        eventsSig.update((prev) => [...prev, ...ev.events].slice(-200));
-        eventCursorSig.set(ev.nextAfterSeq);
-      }
+      await serializedReadEvents(100, 0, epoch);
       if (res.intentId && !isTerminalRunState(res.state)) {
         void watchIntentUntilTerminal(res.intentId, epoch);
       }
@@ -580,10 +606,11 @@ export async function submitPreviewedRun(): Promise<void> {
 }
 
 export async function cancelActiveRun(force: boolean): Promise<void> {
-  const intentId = stateSig()?.activeRun?.intentId ?? lastIntentIdSig();
+  const snap = stateSig();
+  const intentId = snap?.activeIntentId ?? snap?.activeRun?.intentId ?? lastIntentIdSig();
   if (!intentId) return;
   const t = getTransport();
-  busySig.set(true);
+  cancelBusySig.set(true);
   errorSig.set(null);
   try {
     const res = await t.cancel(intentId, force);
@@ -596,7 +623,7 @@ export async function cancelActiveRun(force: boolean): Promise<void> {
   } catch (err) {
     errorSig.set(err instanceof Error ? err.message : String(err));
   } finally {
-    busySig.set(false);
+    cancelBusySig.set(false);
   }
 }
 

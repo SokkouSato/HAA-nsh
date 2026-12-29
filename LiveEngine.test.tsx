@@ -1,6 +1,6 @@
 import process, { type ChildProcess } from "process";
 import { expect, open, test } from "nsh/test";
-import { type SpawnLike, SubprocessStdioTransport } from "./src/engine/transport";
+import { resolveLiveLaunchConfig, type SpawnLike, SubprocessStdioTransport } from "./src/engine/transport";
 
 function createFakeSpawn() {
   const sentLines: string[] = [];
@@ -8,6 +8,7 @@ function createFakeSpawn() {
   let exitHandler: ((result: { code?: number | null; signal?: string | null; error?: string | null }) => void) | null = null;
   let ended = false;
   let killed = false;
+  let disposed = false;
   let lastCommand = "";
   let lastArgs: string[] = [];
 
@@ -25,6 +26,9 @@ function createFakeSpawn() {
     },
     kill() {
       killed = true;
+    },
+    dispose() {
+      disposed = true;
     },
   } as unknown as Pick<ChildProcess, "on" | "write" | "end" | "kill">;
 
@@ -49,6 +53,9 @@ function createFakeSpawn() {
     get killed() {
       return killed;
     },
+    get disposed() {
+      return disposed;
+    },
     emitStdout(line: string) {
       stdoutHandler?.(line);
     },
@@ -61,7 +68,7 @@ function createFakeSpawn() {
 test("SubprocessStdioTransport frames JSON-RPC 2.0, correlates out-of-order IDs, forwards waitTimeoutMs, surfaces errors, and disposes cleanly", async () => {
   const fake = createFakeSpawn();
   const transport = new SubprocessStdioTransport(
-    { command: "haa", args: ["rpc-stdio", "--standalone", "--allow-run"] },
+    { command: "haa", args: ["rpc-stdio", "--allow-run"] },
     fake.spawnImpl,
   );
 
@@ -70,7 +77,7 @@ test("SubprocessStdioTransport frames JSON-RPC 2.0, correlates out-of-order IDs,
   const pEvents = transport.readEvents(5, 20, 1500, "intent_42");
 
   expect(fake.lastCommand).toBe("haa");
-  expect(fake.lastArgs).toEqual(["rpc-stdio", "--standalone", "--allow-run"]);
+  expect(fake.lastArgs).toEqual(["rpc-stdio", "--allow-run"]);
   expect(fake.sentLines.length).toBe(2);
 
   const req1 = JSON.parse(fake.sentLines[0]);
@@ -99,12 +106,43 @@ test("SubprocessStdioTransport frames JSON-RPC 2.0, correlates out-of-order IDs,
   fake.emitStdout(JSON.stringify({ jsonrpc: "2.0", id: req3.id, error: { code: -32003, errorCode: "PERMISSION_DENIED", message: "Run disallowed." } }));
   await expect(pSubmit).rejects.toThrow("[PERMISSION_DENIED] Run disallowed.");
 
-  // dispose() ends, kills, and rejects pending calls.
+  // "id": null RPC error rejects all currently pending calls.
+  const pPendingNull1 = transport.state();
+  const pPendingNull2 = transport.ping();
+  fake.emitStdout(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }));
+  await Promise.all([
+    expect(pPendingNull1).rejects.toThrow("[-32700] Parse error"),
+    expect(pPendingNull2).rejects.toThrow("[-32700] Parse error"),
+  ]);
+
+  // dispose() ends, kills, disposes child, and rejects pending calls.
   const pPending = transport.diagnose();
   transport.dispose();
   await expect(pPending).rejects.toThrow("disposed");
   expect(fake.ended).toBe(true);
   expect(fake.killed).toBe(true);
+  expect(fake.disposed).toBe(true);
+});
+
+test("SubprocessStdioTransport rejects calls on per-call timeout and resolveLiveLaunchConfig gates --standalone", async () => {
+  const fake = createFakeSpawn();
+  const transport = new SubprocessStdioTransport(
+    { command: "haa", args: ["rpc-stdio", "--allow-run"] },
+    fake.spawnImpl,
+    40,
+  );
+
+  const pTimedOut = transport.ping();
+  await expect(pTimedOut).rejects.toThrow("timed out");
+  transport.dispose();
+
+  expect(resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live" })?.args).toEqual([
+    "rpc-stdio",
+    "--allow-run",
+  ]);
+  expect(
+    resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live", HAA_STANDALONE: "1" })?.args,
+  ).toEqual(["rpc-stdio", "--allow-run", "--standalone"]);
 });
 
 test("connects to live HAA-engine over zero-port rpc-stdio on desktop host when HAA_SHELL_MODE=live", async () => {

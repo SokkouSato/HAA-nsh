@@ -97,7 +97,7 @@ export function TasksScreen() {
                 <If when={taskSupportsFormation(task()) && appliedSupportPreset()}>
                   <UiBadge
                     testID="tasks-support-badge"
-                    label={`Support: ${appliedSupportPreset()!.presetId}`}
+                    label={`Support: ${appliedSupportPreset()?.presetId ?? ""}`}
                     tone="primary"
                   />
                 </If>
@@ -114,91 +114,102 @@ export function TasksScreen() {
                 {(node) => {
                   const spec = () => optionSpec(node().name);
                   const isNested = () => node().depth > 0;
-
-                  const renderControl = () => {
+                  const isTwoCaseSwitch = () =>
+                    spec()?.type === "switch" && (spec()?.cases?.length ?? 0) === 2;
+                  const isSelectOrSwitch = () => {
+                    const t = spec()?.type;
+                    return (t === "select" || t === "switch") && !isTwoCaseSwitch();
+                  };
+                  const isCheckbox = () => spec()?.type === "checkbox";
+                  const isInput = () => spec()?.type === "input";
+                  const switchCases = () => {
                     const s = spec();
-                    if (!s) return null;
+                    return s ? resolveSwitchCases(s) : { onCase: undefined, offCase: undefined };
+                  };
+                  const switchChecked = () =>
+                    selectedOptionValue(node().name) === switchCases().onCase?.name;
 
-                    if (s.type === "switch" && (s.cases?.length ?? 0) === 2) {
-                      const { onCase, offCase } = resolveSwitchCases(s);
-                      const isChecked = () => selectedOptionValue(s.name) === onCase.name;
-                      return (
+                  return (
+                    <View
+                      class={
+                        isNested()
+                          ? "ml-3 pl-3 border-l border-border gap-2"
+                          : "gap-2"
+                      }
+                    >
+                      <If when={isTwoCaseSwitch()}>
                         <View class="gap-1">
                           <Text class="text-xs font-medium text-muted-foreground">
-                            {s.label || s.name}
+                            {spec()?.label || node().name}
                           </Text>
                           <UiSwitch
-                            testID={`option-${s.name}`}
+                            testID={`option-${node().name}`}
                             label={
-                              isChecked()
-                                ? onCase.label || onCase.name
-                                : offCase.label || offCase.name
+                              switchChecked()
+                                ? switchCases().onCase?.label || switchCases().onCase?.name || ""
+                                : switchCases().offCase?.label || switchCases().offCase?.name || ""
                             }
-                            checked={isChecked()}
-                            onChange={(checked) =>
-                              setOptionChoice(s.name, checked ? onCase.name : offCase.name)
-                            }
+                            checked={switchChecked()}
+                            onChange={(checked) => {
+                              const pair = switchCases();
+                              const target = checked ? pair.onCase : pair.offCase;
+                              if (target) setOptionChoice(node().name, target.name);
+                            }}
                           />
                         </View>
-                      );
-                    }
+                      </If>
 
-                    if (s.type === "select" || s.type === "switch") {
-                      return (
+                      <If when={isSelectOrSwitch()}>
                         <UiSelect
-                          testID={`option-${s.name}`}
-                          label={s.label || s.name}
-                          value={selectedOptionValue(s.name)}
-                          items={optionItems(s.name)}
+                          testID={`option-${node().name}`}
+                          label={spec()?.label || node().name}
+                          value={selectedOptionValue(node().name)}
+                          items={optionItems(node().name)}
                           onChange={(val) => {
-                            if (val) setOptionChoice(s.name, val);
+                            if (val) setOptionChoice(node().name, val);
                           }}
                         />
-                      );
-                    }
+                      </If>
 
-                    if (s.type === "checkbox") {
-                      return (
+                      <If when={isCheckbox()}>
                         <View class="gap-1.5">
                           <Text class="text-xs font-medium text-muted-foreground">
-                            {s.label || s.name}
+                            {spec()?.label || node().name}
                           </Text>
                           <View class="rounded-(--radius) border border-border bg-muted p-2.5 gap-1">
-                            <Each of={s.cases ?? []} key={(c) => c.name}>
+                            <Each of={spec()?.cases ?? []} key={(c) => c.name}>
                               {(c) => {
                                 const isChecked = () =>
                                   resolveEffectiveCheckboxCases(
                                     catalogData(),
-                                    s.name,
+                                    node().name,
                                     checkboxChoices(),
                                   ).includes(c().name);
                                 return (
                                   <UiCheckbox
-                                    testID={`checkbox-${s.name}-${c().name}`}
+                                    testID={`checkbox-${node().name}-${c().name}`}
                                     label={c().label || c().name}
                                     checked={isChecked()}
-                                    onChange={() => toggleCheckboxCase(s.name, c().name)}
+                                    onChange={() => toggleCheckboxCase(node().name, c().name)}
                                   />
                                 );
                               }}
                             </Each>
                           </View>
                         </View>
-                      );
-                    }
+                      </If>
 
-                    if (s.type === "input") {
-                      return (
+                      <If when={isInput()}>
                         <View class="gap-2">
                           <Text class="text-xs font-medium text-muted-foreground">
-                            {s.label || s.name}
+                            {spec()?.label || node().name}
                           </Text>
-                          <Each of={s.inputs ?? []} key={(f) => f.name}>
+                          <Each of={spec()?.inputs ?? []} key={(f) => f.name}>
                             {(f) => {
                               const currentVal = () =>
                                 resolveInputFieldValue(
                                   catalogData(),
-                                  s.name,
+                                  node().name,
                                   f().name,
                                   inputValues(),
                                 );
@@ -207,21 +218,21 @@ export function TasksScreen() {
                                   currentVal(),
                                   f().verify,
                                   f().default,
-                                  s.name,
+                                  node().name,
                                   f().name,
                                 );
                               return (
                                 <View class="gap-1">
                                   <UiInput
-                                    testID={`input-${s.name}-${f().name}`}
+                                    testID={`input-${node().name}-${f().name}`}
                                     label={f().label || f().name}
                                     value={currentVal()}
                                     placeholder={f().default ?? ""}
-                                    onChange={(val) => setInputValue(s.name, f().name, val)}
+                                    onChange={(val) => setInputValue(node().name, f().name, val)}
                                   />
                                   <If when={!validation().valid && validation().hint}>
                                     <Text
-                                      testID={`hint-${s.name}-${f().name}`}
+                                      testID={`hint-${node().name}-${f().name}`}
                                       class="text-xs text-destructive"
                                     >
                                       {validation().hint}
@@ -232,21 +243,7 @@ export function TasksScreen() {
                             }}
                           </Each>
                         </View>
-                      );
-                    }
-
-                    return null;
-                  };
-
-                  return (
-                    <View
-                      class={
-                        isNested()
-                          ? "ml-3 pl-3 border-l border-border gap-2"
-                          : "gap-2"
-                      }
-                    >
-                      {renderControl()}
+                      </If>
                     </View>
                   );
                 }}

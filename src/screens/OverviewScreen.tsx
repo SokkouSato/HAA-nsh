@@ -4,6 +4,7 @@ import {
   engineState,
   hasOutcomeUnknown,
   isBusy,
+  isCancelBusy,
   lastIntentId,
   lastIntentState,
   previewCommitment,
@@ -11,7 +12,14 @@ import {
   refreshAll,
   submitPreviewedRun,
 } from "../engine/store";
+import type { ResourceMetric } from "../engine/types";
 import { UiBadge, UiButton, UiCard } from "../ui";
+
+function formatScalarOrMetric(val: number | ResourceMetric | null | undefined): string {
+  if (val === null || val === undefined) return "-";
+  if (typeof val === "number") return String(val);
+  return val.value === null || val.value === undefined ? "-" : String(val.value);
+}
 
 export function OverviewScreen() {
   const apText = () => {
@@ -20,19 +28,14 @@ export function OverviewScreen() {
     return ap.upperLimit ? `${ap.value} / ${ap.upperLimit}` : String(ap.value);
   };
 
-  const stoneText = () => {
-    const s = engineState()?.appState?.stone;
-    return s ? String(s.value) : "-";
-  };
+  const stoneText = () => formatScalarOrMetric(engineState()?.appState?.stone);
 
-  const coinText = () => {
-    const c = engineState()?.appState?.coin;
-    return c ? String(c.value) : "-";
-  };
+  const coinText = () => formatScalarOrMetric(engineState()?.appState?.coin);
 
   const runStatusLabel = () => {
     if (hasOutcomeUnknown()) return "OutcomeUnknown";
-    return engineState()?.activeRun?.state ?? lastIntentState() ?? "Idle";
+    const snap = engineState();
+    return snap?.activeState ?? snap?.activeRun?.state ?? lastIntentState() ?? "Idle";
   };
 
   const runBadgeTone = () => {
@@ -42,7 +45,10 @@ export function OverviewScreen() {
     return "neutral" as const;
   };
 
-  const activeIntent = () => engineState()?.activeRun?.intentId ?? lastIntentId();
+  const activeIntent = () => {
+    const snap = engineState();
+    return snap?.activeIntentId ?? snap?.activeRun?.intentId ?? lastIntentId();
+  };
 
   return (
     <Scroll class="flex-1">
@@ -112,14 +118,14 @@ export function OverviewScreen() {
                     label="Cancel"
                     size="sm"
                     variant="secondary"
-                    disabled={isBusy()}
+                    disabled={isCancelBusy()}
                     onPress={() => void cancelActiveRun(false)}
                   />
                   <UiButton
                     label="Force Stop"
                     size="sm"
                     variant="danger"
-                    disabled={isBusy()}
+                    disabled={isCancelBusy()}
                     onPress={() => void cancelActiveRun(true)}
                   />
                 </View>

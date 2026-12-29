@@ -82,7 +82,7 @@ test("validates expressions on Rules tab and applies support preset to draft", a
 
   // Switch preset template.
   await app.press("id:preset-btn-high_bonus_event");
-  expect(app.value("id:rules-filter-input")).toBe("rarity >= 4 && limit_break >= 1");
+  expect(app.value("id:rules-filter-input")).toBe("ar_lv >= 50 && skill >= 80");
 
   // Introduce syntax error in stop_condition.v1 -> status becomes Invalid and Apply disables.
   await app.clear("id:rules-stop-input");
@@ -93,7 +93,7 @@ test("validates expressions on Rules tab and applies support preset to draft", a
 
   // Restore valid expression and apply preset to draft.
   await app.clear("id:rules-stop-input");
-  await app.type("id:rules-stop-input", "runs >= 4 || ap < 25");
+  await app.type("id:rules-stop-input", "runs >= 4 || remaining_ap < 25");
   await app.waitFor("id:rules-stop-error", { state: "gone" });
   expect(app.enabled("id:btn-apply-support-preset")).toBe(true);
 
@@ -137,10 +137,16 @@ test("rule expression validator and verify regex validator cover all required pa
   expect(validateInputVerify("", "^([1-9]|1[0-5])$", "", "select_team", "输入队伍ID").valid).toBe(true);
   expect(validateInputVerify("", "^(?!\\d+$).+$", "", "custom_stage_Activity", "兑换物种类").valid).toBe(false);
 
-  expect(validateRuleExpression("is_friend == true && level >= 80", "filter").valid).toBe(true);
-  expect(validateRuleExpression("level * 2 + max(skill_level, 1) * 15", "score").valid).toBe(true);
-  expect(validateRuleExpression("runs >= 3 || (ap < 25 && !outcome_unknown)", "stop_condition").valid).toBe(true);
+  expect(validateRuleExpression("is_friend && level >= 80", "filter").valid).toBe(true);
+  expect(validateRuleExpression('char ~= ".*"', "filter").valid).toBe(true);
+  expect(validateRuleExpression("level * 2 + max(skill, 1) * 15", "score").valid).toBe(true);
+  expect(validateRuleExpression('drops["medal"] >= 10 || (remaining_ap < 25 && runs >= 3)', "stop_condition").valid).toBe(true);
+  expect(validateRuleExpression("rarity >= 4", "filter").valid).toBe(false);
+  expect(validateRuleExpression("is_friend == true && level >= 80", "filter").valid).toBe(false);
+  expect(validateRuleExpression("true", "filter").valid).toBe(false);
+  expect(validateRuleExpression('drops[""] >= 10', "stop_condition").valid).toBe(false);
+  expect(validateRuleExpression("min()", "score").valid).toBe(false);
   expect(validateRuleExpression("runs = 3", "stop_condition").valid).toBe(false);
-  expect(validateRuleExpression("runs >= && ap < 25", "stop_condition").valid).toBe(false);
+  expect(validateRuleExpression("runs >= && remaining_ap < 25", "stop_condition").valid).toBe(false);
   expect(validateRuleExpression("(runs >= 3))", "stop_condition").valid).toBe(false);
 });

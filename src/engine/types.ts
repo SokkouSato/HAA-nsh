@@ -52,6 +52,7 @@ export interface CatalogOptionSpec {
 export interface TaskCapabilitySummary {
   entry?: string;
   supportsFormation?: boolean;
+  supportTargetNode?: string | null;
   supportsCombatScript?: boolean;
   supportsChallengeGoal?: boolean;
   supportsTeam?: boolean;
@@ -89,7 +90,10 @@ export function getTaskCapabilityLabels(task: CatalogTaskSpec | null | undefined
 export function taskSupportsFormation(task: CatalogTaskSpec | null | undefined): boolean {
   const caps = task?.capabilities;
   if (!caps || Array.isArray(caps)) return false;
-  return Boolean(caps.supportsFormation);
+  return Boolean(
+    caps.supportsFormation &&
+      (caps.supportTargetNode === undefined || Boolean(caps.supportTargetNode)),
+  );
 }
 
 export interface CatalogDescribeResult {
@@ -108,9 +112,9 @@ export interface ResourceMetric {
 
 export interface AppStateSnapshot {
   ap?: ResourceMetric | null;
-  stone?: ResourceMetric | null;
-  coin?: ResourceMetric | null;
-  rf?: ResourceMetric | null;
+  stone?: number | ResourceMetric | null;
+  coin?: number | ResourceMetric | null;
+  rf?: number | ResourceMetric | null;
   dp?: ResourceMetric | null;
 }
 
@@ -145,6 +149,8 @@ export interface EngineStateSnapshot {
   installHash: string;
   pipeName: string;
   appState: AppStateSnapshot;
+  activeIntentId?: string | null;
+  activeState?: string | null;
   activeRun?: RunIntentSummary | null;
   recentIntents: RunIntentSummary[];
   lastEventSeq: number;
@@ -267,9 +273,10 @@ export interface InventoryQueryResult {
 export interface ApPlanStageRun {
   stageId: string;
   label: string;
+  count?: number;
   apCost: number;
-  runs: number;
-  subtotalAp: number;
+  runs?: number;
+  subtotalAp?: number;
 }
 
 export interface ApPlanResult {

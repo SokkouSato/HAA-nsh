@@ -105,7 +105,7 @@ export function PlannerScreen() {
                   <View class="flex-row items-center justify-between rounded-(--radius) bg-muted px-3 py-2">
                     <Text class="text-xs font-medium text-foreground">{r().label}</Text>
                     <Text class="text-xs text-muted-foreground">
-                      {r().runs} run(s) / {r().subtotalAp} AP
+                      {r().count ?? r().runs ?? 0} run(s) / {r().subtotalAp ?? (r().count ?? 0) * r().apCost} AP
                     </Text>
                   </View>
                 )}
