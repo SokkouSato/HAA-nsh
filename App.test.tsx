@@ -133,7 +133,7 @@ test("rule expression validator and verify regex validator cover all required pa
   expect(validateInputVerify("team.json", ".+\\.json$").valid).toBe(true);
   expect(validateInputVerify("123", "^(?!\\d+$).+$").valid).toBe(false);
   expect(validateInputVerify("alpha1", "^(?!\\d+$).+$").valid).toBe(true);
-  expect(validateInputVerify("", ".+").valid).toBe(false);
+  expect(validateInputVerify("", ".+", "default_val").valid).toBe(false);
   expect(validateInputVerify("", "^([1-9]|1[0-5])$", "", "select_team", "输入队伍ID").valid).toBe(true);
   expect(validateInputVerify("", "^(?!\\d+$).+$", "", "custom_stage_Activity", "兑换物种类").valid).toBe(false);
 
