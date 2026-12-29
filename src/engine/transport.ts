@@ -280,7 +280,7 @@ export class InMemoryDemoTransport implements EngineTransport {
           stableId: "daily_combat",
           name: "Daily Combat",
           label: "Daily Combat",
-          options: ["choose_stage_AP", "challenge_goal"],
+          options: ["choose_stage_AP", "challenge_goal", "select_team", "use_potion_prompt"],
           capabilities: {
             supportsFormation: true,
             supportsCombatScript: true,
@@ -320,6 +320,40 @@ export class InMemoryDemoTransport implements EngineTransport {
             { name: "count_1", label: "1 Run" },
             { name: "count_3", label: "3 Runs" },
             { name: "exhaust_ap", label: "Natural AP Only" },
+          ],
+        },
+        select_team: {
+          name: "select_team",
+          type: "input",
+          label: "Team Configuration",
+          inputs: [
+            {
+              name: "team_id",
+              label: "Team Slot (1-15)",
+              default: "1",
+              pipelineType: "int",
+              verify: "^([1-9]|1[0-5])$",
+            },
+          ],
+        },
+        use_potion_prompt: {
+          name: "use_potion_prompt",
+          type: "switch",
+          label: "Allow Potion Prompt",
+          defaultCase: "No",
+          cases: [
+            { name: "Yes", label: "Yes", childOptions: ["potion_types"] },
+            { name: "No", label: "No" },
+          ],
+        },
+        potion_types: {
+          name: "potion_types",
+          type: "checkbox",
+          label: "Potion Types",
+          defaultCases: ["mini"],
+          cases: [
+            { name: "mini", label: "Mini Stamina Drink" },
+            { name: "half", label: "Half Stamina Drink" },
           ],
         },
       },
@@ -425,7 +459,14 @@ export class InMemoryDemoTransport implements EngineTransport {
         const selections: Record<string, string> = {};
         if (t.options) {
           for (const key of Object.keys(t.options)) {
-            selections[key] = t.options[key].value ?? "";
+            const opt = t.options[key];
+            if (opt.inputs) {
+              selections[key] = Object.entries(opt.inputs)
+                .map(([k, v]) => `${k}=${v}`)
+                .join(",");
+            } else {
+              selections[key] = opt.value ?? "";
+            }
           }
         }
         return { entry: t.taskEntry, name: t.taskEntry, resolvedSelections: selections };

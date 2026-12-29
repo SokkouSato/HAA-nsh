@@ -14,6 +14,7 @@ import {
 import { DiagnosticsScreen } from "./src/screens/DiagnosticsScreen";
 import { OverviewScreen } from "./src/screens/OverviewScreen";
 import { PlannerScreen } from "./src/screens/PlannerScreen";
+import { RulesScreen } from "./src/screens/RulesScreen";
 import { TasksScreen } from "./src/screens/TasksScreen";
 import { UiBadge, UiTabs, type UiTabOption } from "./src/ui";
 
@@ -21,6 +22,7 @@ const TABS: readonly UiTabOption<ShellTab>[] = [
   { id: "overview", label: "Overview" },
   { id: "tasks", label: "Tasks" },
   { id: "planner", label: "Planner" },
+  { id: "rules", label: "Rules" },
   { id: "diagnostics", label: "Diagnostics" },
 ];
 
@@ -70,6 +72,8 @@ function ShellRoot() {
           <TasksScreen />
         ) : activeTab() === "planner" ? (
           <PlannerScreen />
+        ) : activeTab() === "rules" ? (
+          <RulesScreen />
         ) : (
           <DiagnosticsScreen />
         )}

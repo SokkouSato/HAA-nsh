@@ -1,6 +1,7 @@
-import { Scroll, Text, View } from "nsh";
+import { List, Scroll, Text, View } from "nsh";
 import {
   allowPotions,
+  inventoryFilter,
   inventoryItems,
   isBusy,
   planCurrentAp,
@@ -10,11 +11,24 @@ import {
   runApPlan,
   sendPlanToPreview,
   setAllowPotions,
+  setInventoryFilter,
   setPlanInputs,
 } from "../engine/store";
 import { UiBadge, UiButton, UiCard, UiInput, UiSwitch } from "../ui";
 
 export function PlannerScreen() {
+  const filteredInventory = () => {
+    const query = inventoryFilter().trim().toLowerCase();
+    const all = inventoryItems();
+    if (!query) return all;
+    return all.filter((item) => {
+      const name = (item.name ?? "").toLowerCase();
+      const id = item.itemId.toLowerCase();
+      const category = (item.category ?? "").toLowerCase();
+      return name.includes(query) || id.includes(query) || category.includes(query);
+    });
+  };
+
   return (
     <Scroll class="flex-1">
       <View class="p-4 gap-4">
@@ -109,27 +123,44 @@ export function PlannerScreen() {
           )}
         </If>
 
-        <UiCard title="Inventory Summary" subtitle="Read-only haa.inventory.v1 snapshot items">
-          <If
-            when={inventoryItems().length > 0}
-            else={<Text class="text-xs text-muted-foreground">No inventory items imported yet.</Text>}
+        <UiCard
+          title="Inventory Summary"
+          subtitle={`Showing ${filteredInventory().length} of ${inventoryItems().length} haa.inventory.v1 items`}
+        >
+          <UiInput
+            testID="inventory-filter-input"
+            label="Search / Category Filter"
+            value={inventoryFilter()}
+            placeholder="Filter by item name, id, or category..."
+            onChange={(v) => setInventoryFilter(v)}
+          />
+
+          <List
+            testID="inventory-list"
+            each={filteredInventory()}
+            keyExtractor={(item) => item.itemId}
+            estimatedItemSize={48}
+            viewport="parent"
+            empty={
+              <Text class="text-xs text-muted-foreground">
+                {inventoryItems().length === 0
+                  ? "No inventory items imported yet."
+                  : "No matching inventory items."}
+              </Text>
+            }
           >
-            <View class="gap-2">
-              <Each of={inventoryItems()} key={(item) => item.itemId}>
-                {(item) => (
-                  <View class="flex-row items-center justify-between rounded-(--radius) border border-border px-3 py-2">
-                    <View class="gap-0.5">
-                      <Text class="text-xs font-medium text-foreground">
-                        {item().name || item().itemId}
-                      </Text>
-                      <Text class="text-xs text-muted-foreground">{item().category || "item"}</Text>
-                    </View>
-                    <UiBadge label={`x${item().quantity}`} tone="neutral" />
-                  </View>
-                )}
-              </Each>
-            </View>
-          </If>
+            {(item) => (
+              <View class="flex-row items-center justify-between rounded-(--radius) border border-border px-3 py-2 mb-2">
+                <View class="gap-0.5">
+                  <Text class="text-xs font-medium text-foreground">
+                    {item().name || item().itemId}
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">{item().category || "item"}</Text>
+                </View>
+                <UiBadge label={`x${item().quantity}`} tone="neutral" />
+              </View>
+            )}
+          </List>
         </UiCard>
       </View>
     </Scroll>

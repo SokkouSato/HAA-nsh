@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { validateInputVerify, validateRuleExpression } from "./src/engine/rules";
 
 test("renders overview, compiles preview commitment, and submits run", async () => {
   const app = await open("./App.tsx", { platform: "windows", width: 960, height: 660 });
@@ -37,4 +38,107 @@ test("navigates across Tasks, Planner, and Diagnostics including Select and Swit
   await app.waitFor("Health Checks");
   await app.waitFor("Execution Events");
   await app.waitFor("native_agent.handlers");
+});
+
+test("edits task input fields with verify validation and expands recursive childOptions", async () => {
+  const app = await open("./App.tsx", { platform: "windows", width: 960, height: 660 });
+  await app.waitFor("HAA Shell");
+
+  await app.press("label:Tasks");
+  await app.waitFor("id:input-select_team-team_id");
+  expect(app.value("id:input-select_team-team_id")).toBe("1");
+  expect(app.enabled("id:tasks-preview-btn")).toBe(true);
+
+  // Enter invalid team slot -> inline validation hint appears and Compile Preview disables.
+  await app.clear("id:input-select_team-team_id");
+  await app.type("id:input-select_team-team_id", "99");
+  await app.waitFor("id:hint-select_team-team_id");
+  expect(app.enabled("id:tasks-preview-btn")).toBe(false);
+
+  // Fix team slot to valid value -> hint disappears and Compile Preview re-enables.
+  await app.clear("id:input-select_team-team_id");
+  await app.type("id:input-select_team-team_id", "5");
+  await app.waitFor("id:hint-select_team-team_id", { state: "gone" });
+  expect(app.enabled("id:tasks-preview-btn")).toBe(true);
+
+  // Switch use_potion_prompt to Yes -> recursive child checkbox option appears.
+  expect(app.shows("id:checkbox-potion_types-mini")).toBe(false);
+  await app.press("id:option-use_potion_prompt");
+  await app.waitFor("id:checkbox-potion_types-mini");
+  await app.press("id:checkbox-potion_types-half");
+
+  await app.press("id:tasks-preview-btn");
+  await app.waitFor("id:commitment-card");
+});
+
+test("validates expressions on Rules tab and applies support preset to draft", async () => {
+  const app = await open("./App.tsx", { platform: "windows", width: 960, height: 660 });
+  await app.waitFor("HAA Shell");
+
+  await app.press("label:Rules");
+  await app.waitFor("Preset Templates");
+  await app.waitFor("id:rules-formation-badge");
+  expect(app.enabled("id:btn-apply-support-preset")).toBe(true);
+
+  // Switch preset template.
+  await app.press("id:preset-btn-high_bonus_event");
+  expect(app.value("id:rules-filter-input")).toBe("rarity >= 4 && limit_break >= 1");
+
+  // Introduce syntax error in stop_condition.v1 -> status becomes Invalid and Apply disables.
+  await app.clear("id:rules-stop-input");
+  await app.type("id:rules-stop-input", "(runs >= 3");
+  await app.waitFor("id:rules-stop-error");
+  expect(app.texts("id:rules-stop-status").join(" ")).toContain("Invalid");
+  expect(app.enabled("id:btn-apply-support-preset")).toBe(false);
+
+  // Restore valid expression and apply preset to draft.
+  await app.clear("id:rules-stop-input");
+  await app.type("id:rules-stop-input", "runs >= 4 || ap < 25");
+  await app.waitFor("id:rules-stop-error", { state: "gone" });
+  expect(app.enabled("id:btn-apply-support-preset")).toBe(true);
+
+  await app.press("id:btn-apply-support-preset");
+  await app.waitFor("id:applied-support-card");
+  expect(app.texts("id:applied-support-card").join(" ")).toContain("haa_support_enabled=Yes");
+  expect(app.texts("id:applied-support-card").join(" ")).toContain("haa_support_preset=high_bonus_event");
+
+  await app.press("id:btn-rules-preview");
+  await app.waitFor("id:commitment-card");
+});
+
+test("filters virtualized inventory list in Planner tab", async () => {
+  const app = await open("./App.tsx", { platform: "windows", width: 960, height: 660 });
+  await app.waitFor("HAA Shell");
+
+  await app.press("label:Planner");
+  await app.waitFor("id:inventory-list");
+  await app.waitFor("text:Mini Stamina Drink");
+  await app.waitFor("text:Event Medal");
+
+  await app.type("id:inventory-filter-input", "event");
+  await app.waitFor("text:Mini Stamina Drink", { state: "gone" });
+  expect(app.shows("text:Event Medal")).toBe(true);
+
+  await app.clear("id:inventory-filter-input");
+  await app.type("id:inventory-filter-input", "no_such_item_999");
+  await app.waitFor("text:No matching inventory items.");
+});
+
+test("rule expression validator and verify regex validator cover all required patterns", () => {
+  expect(validateInputVerify("1", "^([1-9]|1[0-5])$").valid).toBe(true);
+  expect(validateInputVerify("15", "^([1-9]|1[0-5])$").valid).toBe(true);
+  expect(validateInputVerify("16", "^([1-9]|1[0-5])$").valid).toBe(false);
+  expect(validateInputVerify("0", "^(0|[1-9]\\d*)$").valid).toBe(true);
+  expect(validateInputVerify("0", "^[1-9]\\d*$").valid).toBe(false);
+  expect(validateInputVerify("team.json", ".+\\.json$").valid).toBe(true);
+  expect(validateInputVerify("123", "^(?!\\d+$).+$").valid).toBe(false);
+  expect(validateInputVerify("alpha1", "^(?!\\d+$).+$").valid).toBe(true);
+  expect(validateInputVerify("", ".+").valid).toBe(false);
+
+  expect(validateRuleExpression("is_friend == true && level >= 80", "filter").valid).toBe(true);
+  expect(validateRuleExpression("level * 2 + max(skill_level, 1) * 15", "score").valid).toBe(true);
+  expect(validateRuleExpression("runs >= 3 || (ap < 25 && !outcome_unknown)", "stop_condition").valid).toBe(true);
+  expect(validateRuleExpression("runs = 3", "stop_condition").valid).toBe(false);
+  expect(validateRuleExpression("runs >= && ap < 25", "stop_condition").valid).toBe(false);
+  expect(validateRuleExpression("(runs >= 3))", "stop_condition").valid).toBe(false);
 });

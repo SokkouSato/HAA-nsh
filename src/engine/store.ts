@@ -1,6 +1,11 @@
 // Single-owner reactive store for HAA Shell.
 import { computed, signal } from "nsh";
 import {
+  SUPPORT_RULE_PRESETS,
+  validateInputVerify,
+  validateRuleExpression,
+} from "./rules";
+import {
   type EngineTransport,
   InMemoryDemoTransport,
   resolveLiveLaunchConfig,
@@ -9,16 +14,32 @@ import {
 import {
   type ApPlanResult,
   type CatalogDescribeResult,
+  type CatalogTaskSpec,
   type CompiledCommitment,
   type DiagnosticReport,
   type EngineStateSnapshot,
   getReplacedHiddenOptions,
   type InventoryItemRecord,
+  type OptionValue,
   type RunDraft,
   type RunEventRecord,
+  taskSupportsFormation,
 } from "./types";
 
-export type ShellTab = "overview" | "tasks" | "planner" | "diagnostics";
+export type ShellTab = "overview" | "tasks" | "planner" | "rules" | "diagnostics";
+
+export interface VisibleOptionNode {
+  name: string;
+  depth: number;
+}
+
+export interface AppliedSupportPreset {
+  presetId: string;
+  label: string;
+  filter: string;
+  score: string;
+  stopCondition: string;
+}
 
 let transport: EngineTransport | null = null;
 let pollActive = false;
@@ -51,6 +72,8 @@ const eventCursorSig = signal(0);
 
 const selectedTaskSig = signal<string>("Combat.Entry");
 const optionChoicesSig = signal<Record<string, string>>({});
+const checkboxChoicesSig = signal<Record<string, string[]>>({});
+const inputValuesSig = signal<Record<string, string>>({});
 const allowPotionsSig = signal(false);
 const previewCommitmentSig = signal<CompiledCommitment | null>(null);
 const lastIntentIdSig = signal<string | null>(null);
@@ -60,6 +83,14 @@ const planCurrentApSig = signal("92");
 const planMaxApSig = signal("120");
 const planHorizonSig = signal("60");
 const planResultSig = signal<ApPlanResult | null>(null);
+const inventoryFilterSig = signal("");
+
+const defaultPreset = SUPPORT_RULE_PRESETS[0];
+const selectedPresetIdSig = signal(defaultPreset.id);
+const supportFilterExprSig = signal(defaultPreset.filter);
+const supportScoreExprSig = signal(defaultPreset.score);
+const stopConditionExprSig = signal(defaultPreset.stopCondition);
+const appliedSupportPresetSig = signal<AppliedSupportPreset | null>(null);
 
 export const activeTab = () => activeTabSig();
 export const transportMode = () => transportModeSig();
@@ -74,6 +105,8 @@ export const inventoryItems = () => inventorySig();
 export const eventRecords = () => eventsSig();
 export const selectedTaskEntry = () => selectedTaskSig();
 export const optionChoices = () => optionChoicesSig();
+export const checkboxChoices = () => checkboxChoicesSig();
+export const inputValues = () => inputValuesSig();
 export const allowPotions = () => allowPotionsSig();
 export const previewCommitment = () => previewCommitmentSig();
 export const lastIntentId = () => lastIntentIdSig();
@@ -82,6 +115,23 @@ export const planCurrentAp = () => planCurrentApSig();
 export const planMaxAp = () => planMaxApSig();
 export const planHorizon = () => planHorizonSig();
 export const planResult = () => planResultSig();
+export const inventoryFilter = () => inventoryFilterSig();
+
+export const selectedPresetId = () => selectedPresetIdSig();
+export const supportFilterExpr = () => supportFilterExprSig();
+export const supportScoreExpr = () => supportScoreExprSig();
+export const stopConditionExpr = () => stopConditionExprSig();
+export const appliedSupportPreset = () => appliedSupportPresetSig();
+
+export const supportFilterValidation = computed(() =>
+  validateRuleExpression(supportFilterExprSig(), "filter"),
+);
+export const supportScoreValidation = computed(() =>
+  validateRuleExpression(supportScoreExprSig(), "score"),
+);
+export const stopConditionValidation = computed(() =>
+  validateRuleExpression(stopConditionExprSig(), "stop_condition"),
+);
 
 export const hasOutcomeUnknown = computed(() => {
   const active = stateSig()?.activeRun?.state;
@@ -103,6 +153,32 @@ export function setOptionChoice(optionName: string, value: string): void {
   previewCommitmentSig.set(null);
 }
 
+export function setCheckboxCases(optionName: string, cases: string[]): void {
+  checkboxChoicesSig.update((prev) => ({ ...prev, [optionName]: cases }));
+  previewCommitmentSig.set(null);
+}
+
+export function toggleCheckboxCase(optionName: string, caseName: string): void {
+  const cat = catalogSig();
+  const current = resolveEffectiveCheckboxCases(cat, optionName, checkboxChoicesSig());
+  const exists = current.includes(caseName);
+  const nextSet = new Set(exists ? current.filter((c) => c !== caseName) : [...current, caseName]);
+  const ordered = (cat?.options[optionName]?.cases ?? [])
+    .map((c) => c.name)
+    .filter((name) => nextSet.has(name));
+  // Preserve any custom case names not present in catalog order.
+  for (const name of nextSet) {
+    if (!ordered.includes(name)) ordered.push(name);
+  }
+  setCheckboxCases(optionName, ordered);
+}
+
+export function setInputValue(optionName: string, fieldName: string, value: string): void {
+  const key = `${optionName}.${fieldName}`;
+  inputValuesSig.update((prev) => ({ ...prev, [key]: value }));
+  previewCommitmentSig.set(null);
+}
+
 export function setAllowPotions(enabled: boolean): void {
   allowPotionsSig.set(enabled);
 }
@@ -111,6 +187,54 @@ export function setPlanInputs(field: "current" | "max" | "horizon", value: strin
   if (field === "current") planCurrentApSig.set(value);
   else if (field === "max") planMaxApSig.set(value);
   else planHorizonSig.set(value);
+}
+
+export function setInventoryFilter(query: string): void {
+  inventoryFilterSig.set(query);
+}
+
+export function selectSupportPreset(presetId: string): void {
+  const preset = SUPPORT_RULE_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return;
+  selectedPresetIdSig.set(preset.id);
+  supportFilterExprSig.set(preset.filter);
+  supportScoreExprSig.set(preset.score);
+  stopConditionExprSig.set(preset.stopCondition);
+}
+
+export function setRuleExpression(field: "filter" | "score" | "stop", value: string): void {
+  if (field === "filter") supportFilterExprSig.set(value);
+  else if (field === "score") supportScoreExprSig.set(value);
+  else stopConditionExprSig.set(value);
+}
+
+export function applySupportPresetToDraft(): boolean {
+  const cat = catalogSig();
+  const taskSpec = cat?.tasks.find((t) => t.entry === selectedTaskSig()) ?? null;
+  if (!taskSupportsFormation(taskSpec)) {
+    errorSig.set("Selected task does not support formation/support presets.");
+    return false;
+  }
+  if (
+    !supportFilterValidation().valid ||
+    !supportScoreValidation().valid ||
+    !stopConditionValidation().valid
+  ) {
+    errorSig.set("Fix rule syntax errors before applying the support preset.");
+    return false;
+  }
+  const presetMeta = SUPPORT_RULE_PRESETS.find((p) => p.id === selectedPresetIdSig());
+  errorSig.set(null);
+  appliedSupportPresetSig.set({
+    presetId: selectedPresetIdSig(),
+    label: presetMeta?.label ?? selectedPresetIdSig(),
+    filter: supportFilterExprSig().trim(),
+    score: supportScoreExprSig().trim(),
+    stopCondition: stopConditionExprSig().trim(),
+  });
+  previewCommitmentSig.set(null);
+  statusTextSig.set(`Applied support preset '${selectedPresetIdSig()}' to ${selectedTaskSig()}`);
+  return true;
 }
 
 export function resolveEffectiveOptionCase(
@@ -131,31 +255,161 @@ export function resolveEffectiveOptionCase(
   return cases[0]?.name ?? null;
 }
 
-function buildCurrentDraft(): RunDraft {
+export function resolveEffectiveCheckboxCases(
+  cat: CatalogDescribeResult | null,
+  optName: string,
+  choices: Record<string, string[]>,
+): string[] {
+  const spec = cat?.options[optName];
+  if (!spec || spec.type !== "checkbox") return [];
+  if (Object.prototype.hasOwnProperty.call(choices, optName)) {
+    return choices[optName];
+  }
+  if (spec.defaultCases && spec.defaultCases.length > 0) {
+    return spec.defaultCases;
+  }
+  if (spec.defaultCase) {
+    return [spec.defaultCase];
+  }
+  return [];
+}
+
+export function resolveInputFieldValue(
+  cat: CatalogDescribeResult | null,
+  optName: string,
+  fieldName: string,
+  values: Record<string, string>,
+): string {
+  const key = `${optName}.${fieldName}`;
+  if (Object.prototype.hasOwnProperty.call(values, key)) {
+    return values[key];
+  }
+  const spec = cat?.options[optName];
+  const field = spec?.inputs?.find((f) => f.name === fieldName);
+  return field?.default ?? "";
+}
+
+/** Walks task options recursively in depth-first order for currently active cases. */
+export function resolveVisibleOptions(
+  cat: CatalogDescribeResult | null,
+  taskSpec: CatalogTaskSpec | null | undefined,
+  choices: Record<string, string>,
+  cbChoices: Record<string, string[]>,
+): VisibleOptionNode[] {
+  if (!cat || !taskSpec) return [];
+  const hidden = getReplacedHiddenOptions(taskSpec);
+  const visited = new Set<string>();
+  const result: VisibleOptionNode[] = [];
+
+  const visit = (optName: string, depth: number) => {
+    if (hidden.has(optName) || visited.has(optName)) return;
+    const spec = cat.options[optName];
+    if (!spec) return;
+    visited.add(optName);
+    result.push({ name: optName, depth });
+
+    if (spec.type === "select" || spec.type === "switch") {
+      const effective = resolveEffectiveOptionCase(cat, optName, choices);
+      const chosenCase = spec.cases?.find((c) => c.name === effective);
+      for (const childOpt of chosenCase?.childOptions ?? []) {
+        visit(childOpt, depth + 1);
+      }
+    } else if (spec.type === "checkbox") {
+      const selected = resolveEffectiveCheckboxCases(cat, optName, cbChoices);
+      for (const caseName of selected) {
+        const chosenCase = spec.cases?.find((c) => c.name === caseName);
+        for (const childOpt of chosenCase?.childOptions ?? []) {
+          visit(childOpt, depth + 1);
+        }
+      }
+    }
+  };
+
+  for (const optName of taskSpec.options) {
+    visit(optName, 0);
+  }
+  return result;
+}
+
+export const hasInvalidVisibleInputs = computed(() => {
+  const cat = catalogSig();
+  const taskSpec = cat?.tasks.find((t) => t.entry === selectedTaskSig()) ?? null;
+  const visible = resolveVisibleOptions(cat, taskSpec, optionChoicesSig(), checkboxChoicesSig());
+  const inVals = inputValuesSig();
+  for (const node of visible) {
+    const spec = cat?.options[node.name];
+    if (spec?.type !== "input") continue;
+    for (const field of spec.inputs ?? []) {
+      const val = resolveInputFieldValue(cat, node.name, field.name, inVals);
+      if (!validateInputVerify(val, field.verify).valid) {
+        return true;
+      }
+    }
+  }
+  return false;
+});
+
+export function buildCurrentDraft(): RunDraft {
   const entry = selectedTaskSig();
   const cat = catalogSig();
   const taskSpec = cat?.tasks.find((t) => t.entry === entry);
-  const hidden = getReplacedHiddenOptions(taskSpec);
   const choices = optionChoicesSig();
-  const options: Record<string, { value: string }> = {};
-  if (cat && taskSpec) {
-    const visited = new Set<string>();
-    const visitOption = (optName: string) => {
-      if (hidden.has(optName) || visited.has(optName)) return;
-      visited.add(optName);
+  const cbChoices = checkboxChoicesSig();
+  const inVals = inputValuesSig();
+  const options: Record<string, OptionValue> = {};
+
+  const visible = resolveVisibleOptions(cat, taskSpec, choices, cbChoices);
+  for (const node of visible) {
+    const optName = node.name;
+    const spec = cat?.options[optName];
+    if (!spec) continue;
+
+    if (spec.type === "select" || spec.type === "switch") {
       const effective = resolveEffectiveOptionCase(cat, optName, choices);
-      if (!effective) return;
-      options[optName] = { value: effective };
-      const spec = cat.options[optName];
-      const chosenCase = spec?.cases?.find((c) => c.name === effective);
-      for (const childOpt of chosenCase?.childOptions ?? []) {
-        visitOption(childOpt);
+      if (effective) {
+        options[optName] = { value: effective };
       }
-    };
-    for (const optName of taskSpec.options) {
-      visitOption(optName);
+    } else if (spec.type === "checkbox") {
+      const selected = resolveEffectiveCheckboxCases(cat, optName, cbChoices);
+      const edited = Object.prototype.hasOwnProperty.call(cbChoices, optName);
+      if (selected.length > 0 || edited) {
+        options[optName] = { value: selected.join(",") };
+      }
+    } else if (spec.type === "input") {
+      const inputsMap: Record<string, string> = {};
+      for (const field of spec.inputs ?? []) {
+        const key = `${optName}.${field.name}`;
+        const edited = Object.prototype.hasOwnProperty.call(inVals, key);
+        const val = edited ? inVals[key] : (field.default ?? "");
+        // Match StrictOptionCompiler: only attach inputs when spec.type === "input"
+        // and the field is non-empty or explicitly edited by the user.
+        if (edited || val !== "") {
+          inputsMap[field.name] = val;
+        }
+      }
+      if (Object.keys(inputsMap).length > 0) {
+        options[optName] = { inputs: inputsMap };
+      }
     }
   }
+
+  const appliedPreset = appliedSupportPresetSig();
+  if (taskSupportsFormation(taskSpec) && appliedPreset) {
+    const enabledSpec = cat?.options["haa_support_enabled"];
+    const enabledCase =
+      enabledSpec?.cases?.find((c) => c.name === "Yes" || c.name === "true")?.name ?? "Yes";
+    options["haa_support_enabled"] = { value: enabledCase };
+
+    const presetSpec = cat?.options["haa_support_preset"];
+    if (presetSpec?.type === "input" && presetSpec.inputs && presetSpec.inputs.length > 0) {
+      options["haa_support_preset"] = {
+        inputs: { [presetSpec.inputs[0].name]: appliedPreset.presetId },
+      };
+    } else {
+      options["haa_support_preset"] = { value: appliedPreset.presetId };
+    }
+  }
+
   return {
     tasks: [{ taskEntry: entry, options }],
     budget: {
@@ -227,6 +481,10 @@ export async function pollEventsOnce(waitTimeoutMs = 5000): Promise<void> {
 }
 
 export async function previewDraft(customDraft?: RunDraft): Promise<void> {
+  if (!customDraft && hasInvalidVisibleInputs()) {
+    errorSig.set("Fix invalid task input fields before compiling preview.");
+    return;
+  }
   const t = getTransport();
   errorSig.set(null);
   busySig.set(true);
@@ -257,7 +515,7 @@ async function watchIntentUntilTerminal(intentId: string, epoch: number): Promis
       if (epoch !== storeEpoch) return;
       if (ev.events.length > 0) {
         eventsSig.update((prev) => [...prev, ...ev.events].slice(-200));
-        eventCursorSig.set(ev.nextAfterSeq);
+        eventCursorSig.set(resNextSeq(ev));
       }
       const matchEvt = [...ev.events].reverse().find((e) => e.intentId === intentId && isTerminalRunState(e.state));
       const snap = await t.state();
@@ -280,6 +538,10 @@ async function watchIntentUntilTerminal(intentId: string, epoch: number): Promis
       if (epoch !== storeEpoch) return;
     }
   }
+}
+
+function resNextSeq(ev: { nextAfterSeq: number }): number {
+  return ev.nextAfterSeq;
 }
 
 export async function submitPreviewedRun(): Promise<void> {

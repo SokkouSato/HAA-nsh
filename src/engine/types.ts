@@ -31,12 +31,22 @@ export interface CatalogOptionCase {
   childOptions?: string[];
 }
 
+export interface CatalogInputField {
+  name: string;
+  label?: string;
+  default?: string;
+  pipelineType?: string;
+  verify?: string | null;
+}
+
 export interface CatalogOptionSpec {
   name: string;
   type: string;
   label?: string;
   defaultCase?: string | null;
+  defaultCases?: string[];
   cases?: CatalogOptionCase[];
+  inputs?: CatalogInputField[];
 }
 
 export interface TaskCapabilitySummary {
@@ -74,6 +84,12 @@ export function getTaskCapabilityLabels(task: CatalogTaskSpec | null | undefined
   if (caps.supportsChallengeGoal) labels.push("goal");
   if (caps.supportsTeam) labels.push("team");
   return labels;
+}
+
+export function taskSupportsFormation(task: CatalogTaskSpec | null | undefined): boolean {
+  const caps = task?.capabilities;
+  if (!caps || Array.isArray(caps)) return false;
+  return Boolean(caps.supportsFormation);
 }
 
 export interface CatalogDescribeResult {
