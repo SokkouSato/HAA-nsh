@@ -198,7 +198,7 @@ export function RulesScreen() {
                   />
                 </View>
                 <Text class="text-xs text-muted-foreground">
-                  haa_support_enabled=Yes | haa_support_preset={applied().presetId}
+                  haa_support_enabled=true | haa_support_preset={applied().presetId}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
                   stop_condition.v1: {applied().stopCondition}

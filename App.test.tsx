@@ -99,7 +99,7 @@ test("validates expressions on Rules tab and applies support preset to draft", a
 
   await app.press("id:btn-apply-support-preset");
   await app.waitFor("id:applied-support-card");
-  expect(app.texts("id:applied-support-card").join(" ")).toContain("haa_support_enabled=Yes");
+  expect(app.texts("id:applied-support-card").join(" ")).toContain("haa_support_enabled=true");
   expect(app.texts("id:applied-support-card").join(" ")).toContain("haa_support_preset=high_bonus_event");
 
   await app.press("id:btn-rules-preview");
@@ -134,6 +134,8 @@ test("rule expression validator and verify regex validator cover all required pa
   expect(validateInputVerify("123", "^(?!\\d+$).+$").valid).toBe(false);
   expect(validateInputVerify("alpha1", "^(?!\\d+$).+$").valid).toBe(true);
   expect(validateInputVerify("", ".+").valid).toBe(false);
+  expect(validateInputVerify("", "^([1-9]|1[0-5])$", "", "select_team", "输入队伍ID").valid).toBe(true);
+  expect(validateInputVerify("", "^(?!\\d+$).+$", "", "custom_stage_Activity", "兑换物种类").valid).toBe(false);
 
   expect(validateRuleExpression("is_friend == true && level >= 80", "filter").valid).toBe(true);
   expect(validateRuleExpression("level * 2 + max(skill_level, 1) * 15", "score").valid).toBe(true);

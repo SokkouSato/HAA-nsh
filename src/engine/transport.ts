@@ -464,6 +464,8 @@ export class InMemoryDemoTransport implements EngineTransport {
               selections[key] = Object.entries(opt.inputs)
                 .map(([k, v]) => `${k}=${v}`)
                 .join(",");
+            } else if (opt.selectedCases) {
+              selections[key] = opt.selectedCases.join(",");
             } else {
               selections[key] = opt.value ?? "";
             }

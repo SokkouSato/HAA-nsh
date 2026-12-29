@@ -341,7 +341,7 @@ export const hasInvalidVisibleInputs = computed(() => {
     if (spec?.type !== "input") continue;
     for (const field of spec.inputs ?? []) {
       const val = resolveInputFieldValue(cat, node.name, field.name, inVals);
-      if (!validateInputVerify(val, field.verify).valid) {
+      if (!validateInputVerify(val, field.verify, field.default, node.name, field.name).valid) {
         return true;
       }
     }
@@ -373,7 +373,7 @@ export function buildCurrentDraft(): RunDraft {
       const selected = resolveEffectiveCheckboxCases(cat, optName, cbChoices);
       const edited = Object.prototype.hasOwnProperty.call(cbChoices, optName);
       if (selected.length > 0 || edited) {
-        options[optName] = { value: selected.join(",") };
+        options[optName] = { selectedCases: selected };
       }
     } else if (spec.type === "input") {
       const inputsMap: Record<string, string> = {};
@@ -397,7 +397,7 @@ export function buildCurrentDraft(): RunDraft {
   if (taskSupportsFormation(taskSpec) && appliedPreset) {
     const enabledSpec = cat?.options["haa_support_enabled"];
     const enabledCase =
-      enabledSpec?.cases?.find((c) => c.name === "Yes" || c.name === "true")?.name ?? "Yes";
+      enabledSpec?.cases?.find((c) => c.name.toLowerCase() === "true")?.name ?? "true";
     options["haa_support_enabled"] = { value: enabledCase };
 
     const presetSpec = cat?.options["haa_support_preset"];

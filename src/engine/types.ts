@@ -152,6 +152,7 @@ export interface EngineStateSnapshot {
 
 export interface OptionValue {
   value?: string | null;
+  selectedCases?: string[];
   inputs?: Record<string, string>;
 }
 

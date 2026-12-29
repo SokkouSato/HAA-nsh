@@ -14,8 +14,35 @@ const KNOWN_VERIFY_HINTS: Record<string, string> = {
   ".+": "Must not be empty.",
 };
 
-/** Validates a catalog input field value against an optional regex `verify` pattern. */
-export function validateInputVerify(value: string, verify?: string | null): InputValidationResult {
+const REQUIRED_INPUT_FIELDS = new Set<string>([
+  "custom_stage_dungeon.自定义关卡",
+  "custom_stage_AP.关卡名称关键词",
+  "custom_stage_Activity.兑换物种类",
+]);
+
+export function isRequiredCatalogInputField(optName?: string, fieldName?: string): boolean {
+  if (!optName || !fieldName) return false;
+  return REQUIRED_INPUT_FIELDS.has(`${optName}.${fieldName}`);
+}
+
+/**
+ * Validates a catalog input field value against an optional regex `verify` pattern,
+ * matching StrictOptionCompiler.IsInputValueValid / IsRequiredInputField semantics.
+ */
+export function validateInputVerify(
+  value: string,
+  verify?: string | null,
+  defaultValue?: string | null,
+  optName?: string,
+  fieldName?: string,
+): InputValidationResult {
+  const required = isRequiredCatalogInputField(optName, fieldName);
+  if (value.trim() === "" && required) {
+    return { valid: false, hint: "This field is required." };
+  }
+  if (value === "" && (defaultValue ?? "") === "" && !required) {
+    return { valid: true, hint: null };
+  }
   if (!verify) {
     return { valid: true, hint: null };
   }

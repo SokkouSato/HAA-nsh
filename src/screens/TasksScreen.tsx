@@ -203,7 +203,13 @@ export function TasksScreen() {
                                   inputValues(),
                                 );
                               const validation = () =>
-                                validateInputVerify(currentVal(), f().verify);
+                                validateInputVerify(
+                                  currentVal(),
+                                  f().verify,
+                                  f().default,
+                                  s.name,
+                                  f().name,
+                                );
                               return (
                                 <View class="gap-1">
                                   <UiInput
