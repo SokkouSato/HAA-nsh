@@ -1,0 +1,98 @@
+{
+  "name": "HAA Shell",
+  "id": "io.sokkousato.haa-shell",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": {
+    "name": "HAA Neutral",
+    "cssVars": {
+      "theme": {
+        "radius": "10px"
+      },
+      "light": {
+        "background": "#f6f7f9",
+        "foreground": "#111827",
+        "card": "#ffffff",
+        "card-foreground": "#111827",
+        "popover": "#ffffff",
+        "popover-foreground": "#111827",
+        "primary": "#0f766e",
+        "primary-foreground": "#f8fafc",
+        "secondary": "#eef2f6",
+        "secondary-foreground": "#1e293b",
+        "muted": "#edf1f5",
+        "muted-foreground": "#475569",
+        "accent": "#e2e8f0",
+        "accent-foreground": "#0f172a",
+        "destructive": "#b91c1c",
+        "border": "#d8e0e8",
+        "input": "#cbd5e1",
+        "ring": "#0f766e",
+        "chart-1": "#0f766e",
+        "chart-2": "#2563eb",
+        "chart-3": "#4f46e5",
+        "chart-4": "#d97706",
+        "chart-5": "#dc2626",
+        "sidebar": "#f1f5f9",
+        "sidebar-foreground": "#111827",
+        "sidebar-primary": "#0f766e",
+        "sidebar-primary-foreground": "#f8fafc",
+        "sidebar-accent": "#e2e8f0",
+        "sidebar-accent-foreground": "#0f172a",
+        "sidebar-border": "#d8e0e8",
+        "sidebar-ring": "#0f766e"
+      },
+      "dark": {
+        "background": "#0b1116",
+        "foreground": "#f1f5f9",
+        "card": "#121a22",
+        "card-foreground": "#f1f5f9",
+        "popover": "#18222c",
+        "popover-foreground": "#f1f5f9",
+        "primary": "#14b8a6",
+        "primary-foreground": "#042f2e",
+        "secondary": "#1e293b",
+        "secondary-foreground": "#e2e8f0",
+        "muted": "#19232d",
+        "muted-foreground": "#94a3b8",
+        "accent": "#22303e",
+        "accent-foreground": "#f8fafc",
+        "destructive": "#f87171",
+        "border": "#263442",
+        "input": "#334155",
+        "ring": "#14b8a6",
+        "chart-1": "#14b8a6",
+        "chart-2": "#60a5fa",
+        "chart-3": "#818cf8",
+        "chart-4": "#fbbf24",
+        "chart-5": "#f87171",
+        "sidebar": "#0f1720",
+        "sidebar-foreground": "#f1f5f9",
+        "sidebar-primary": "#14b8a6",
+        "sidebar-primary-foreground": "#042f2e",
+        "sidebar-accent": "#1e293b",
+        "sidebar-accent-foreground": "#f8fafc",
+        "sidebar-border": "#243240",
+        "sidebar-ring": "#14b8a6"
+      }
+    }
+  },
+  "capabilities": {
+    "windows": true,
+    "process": {
+      "execute": ["haa", "dotnet"],
+      "env": [
+        "HAA_SHELL_MODE",
+        "HAA_ENGINE_DLL",
+        "HAA_WORKSPACE_ROOT",
+        "HAA_ASSETS_DIR",
+        "NUGET_PACKAGES",
+        "DOTNET_CLI_HOME"
+      ]
+    },
+    "fs": {
+      "read": ["${dataDir}", "${pluginDir}", "/"],
+      "write": ["${dataDir}"]
+    }
+  }
+}
