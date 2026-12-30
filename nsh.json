@@ -1,8 +1,8 @@
 {
   "name": "HAA-nsh",
   "id": "io.sokkousato.haa-nsh",
-  "version": "0.1.1",
-  "build": 2,
+  "version": "0.1.2",
+  "build": 3,
   "theme": {
     "name": "HAA Neutral",
     "cssVars": {
@@ -90,6 +90,7 @@
         "HAA_STANDALONE",
         "HAA_BACKEND",
         "HAA_NO_AGENT",
+        "HAA_NATIVE_HANDLERS",
         "NUGET_PACKAGES",
         "DOTNET_CLI_HOME"
       ]

@@ -68,6 +68,8 @@ export function resolveLiveLaunchConfig(
   if (env.HAA_NO_AGENT === "1") {
     baseArgs.push("--no-agent");
   }
+  // Default to the full native handler set so HaaTextOcr and its 17 siblings activate.
+  baseArgs.push("--native-handlers", env.HAA_NATIVE_HANDLERS?.trim() || "all");
   if (root) {
     baseArgs.push("--root", root);
   }
@@ -97,6 +99,8 @@ export function resolveAutoLaunchConfig(
   if (env.HAA_STANDALONE === "1") {
     baseArgs.push("--standalone");
   }
+  // Default to the full native handler set so HaaTextOcr and its 17 siblings activate.
+  baseArgs.push("--native-handlers", env.HAA_NATIVE_HANDLERS?.trim() || "all");
   if (env.HAA_WORKSPACE_ROOT) {
     baseArgs.push("--root", env.HAA_WORKSPACE_ROOT);
   }

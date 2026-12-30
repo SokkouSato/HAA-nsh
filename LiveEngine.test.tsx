@@ -139,17 +139,27 @@ test("SubprocessStdioTransport rejects calls on per-call timeout and resolveLive
   expect(resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live" })?.args).toEqual([
     "rpc-stdio",
     "--allow-run",
+    "--native-handlers",
+    "all",
   ]);
   expect(
     resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live", HAA_STANDALONE: "1" })?.args,
-  ).toEqual(["rpc-stdio", "--allow-run", "--standalone"]);
+  ).toEqual(["rpc-stdio", "--allow-run", "--standalone", "--native-handlers", "all"]);
   expect(
     resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live", HAA_BACKEND: "maa", HAA_NO_AGENT: "1" })?.args,
-  ).toEqual(["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent"]);
+  ).toEqual([
+    "rpc-stdio",
+    "--allow-run",
+    "--backend",
+    "maa",
+    "--no-agent",
+    "--native-handlers",
+    "all",
+  ]);
 
   expect(resolveAutoLaunchConfig({})).toEqual({
     command: "haa-engine",
-    args: ["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent"],
+    args: ["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent", "--native-handlers", "all"],
   });
   expect(resolveAutoLaunchConfig({ HAA_SHELL_MODE: "demo" })).toBe(null);
   expect(resolveAutoLaunchConfig({ HAA_SHELL_MODE: "live" })).toBe(null);
@@ -158,9 +168,44 @@ test("SubprocessStdioTransport rejects calls on per-call timeout and resolveLive
     resolveAutoLaunchConfig({ HAA_BACKEND: "dry-run", HAA_NO_AGENT: "0", HAA_STANDALONE: "1" }),
   ).toEqual({
     command: "haa-engine",
-    args: ["rpc-stdio", "--allow-run", "--backend", "dry-run", "--standalone"],
+    args: [
+      "rpc-stdio",
+      "--allow-run",
+      "--backend",
+      "dry-run",
+      "--standalone",
+      "--native-handlers",
+      "all",
+    ],
   });
   expect(resolveAutoLaunchConfig({ HAA_ENGINE_BIN: "haa" })?.command).toBe("haa");
+});
+
+test("launch configs default to --native-handlers all and honor the HAA_NATIVE_HANDLERS override", () => {
+  const live = resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live" });
+  expect(live?.args.join(" ")).toContain("--native-handlers all");
+  expect(live?.args.indexOf("--native-handlers")).toBe(live!.args.indexOf("all") - 1);
+
+  const auto = resolveAutoLaunchConfig({});
+  expect(auto?.args.join(" ")).toContain("--native-handlers all");
+
+  // An explicit override replaces the default verbatim, keeping the pair together.
+  const overridden = resolveLiveLaunchConfig({
+    HAA_SHELL_MODE: "live",
+    HAA_NATIVE_HANDLERS: "  HaaTextOcr,Wave4TextOcrModule  ",
+  });
+  expect(overridden?.args).toEqual([
+    "rpc-stdio",
+    "--allow-run",
+    "--native-handlers",
+    "HaaTextOcr,Wave4TextOcrModule",
+  ]);
+  expect(overridden?.args.includes("all")).toBe(false);
+
+  // Blank or whitespace-only overrides fall back to all.
+  expect(
+    resolveAutoLaunchConfig({ HAA_NATIVE_HANDLERS: "   " })?.args.join(" "),
+  ).toContain("--native-handlers all");
 });
 
 test("connects to live HAA-engine over zero-port rpc-stdio on desktop host when HAA_SHELL_MODE=live", async () => {
