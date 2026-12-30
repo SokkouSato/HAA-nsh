@@ -1,8 +1,8 @@
 {
   "name": "HAA-nsh",
   "id": "io.sokkousato.haa-nsh",
-  "version": "0.1.2",
-  "build": 3,
+  "version": "0.1.3",
+  "build": 4,
   "theme": {
     "name": "HAA WPF",
     "cssVars": {
