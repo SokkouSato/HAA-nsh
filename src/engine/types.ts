@@ -165,6 +165,8 @@ export interface OptionValue {
 export interface TaskDraft {
   taskEntry: string;
   options?: Record<string, OptionValue>;
+  maxRuns?: number | null;
+  maxSpentAp?: number | null;
 }
 
 export interface RunDraft {
