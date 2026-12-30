@@ -62,6 +62,12 @@ export function resolveLiveLaunchConfig(
   if (env.HAA_STANDALONE === "1") {
     baseArgs.push("--standalone");
   }
+  if (env.HAA_BACKEND && env.HAA_BACKEND.trim() !== "") {
+    baseArgs.push("--backend", env.HAA_BACKEND.trim());
+  }
+  if (env.HAA_NO_AGENT === "1") {
+    baseArgs.push("--no-agent");
+  }
   if (root) {
     baseArgs.push("--root", root);
   }
@@ -71,6 +77,30 @@ export function resolveLiveLaunchConfig(
 
   if (dll) {
     return { command: "dotnet", args: [dll, ...baseArgs] };
+  }
+  return { command: "haa", args: baseArgs };
+}
+
+/** Resolves side-by-side auto-probe launch config for packaged desktop execution when HAA_SHELL_MODE is unset. */
+export function resolveAutoLaunchConfig(
+  env: Record<string, string | undefined> = process.env,
+): SubprocessLaunchConfig | null {
+  if (env.HAA_SHELL_MODE === "demo" || env.HAA_SHELL_MODE === "live" || Boolean(env.HAA_ENGINE_DLL)) {
+    return null;
+  }
+  const backend = env.HAA_BACKEND && env.HAA_BACKEND.trim() !== "" ? env.HAA_BACKEND.trim() : "maa";
+  const baseArgs = ["rpc-stdio", "--allow-run", "--backend", backend];
+  if (env.HAA_NO_AGENT !== "0") {
+    baseArgs.push("--no-agent");
+  }
+  if (env.HAA_STANDALONE === "1") {
+    baseArgs.push("--standalone");
+  }
+  if (env.HAA_WORKSPACE_ROOT) {
+    baseArgs.push("--root", env.HAA_WORKSPACE_ROOT);
+  }
+  if (env.HAA_ASSETS_DIR) {
+    baseArgs.push("--assets", env.HAA_ASSETS_DIR);
   }
   return { command: "haa", args: baseArgs };
 }
@@ -91,8 +121,12 @@ export class SubprocessStdioTransport implements EngineTransport {
   constructor(
     private readonly config: SubprocessLaunchConfig,
     private readonly spawnImpl: SpawnLike = process.spawn,
-    private readonly defaultTimeoutMs = 15000,
+    private defaultTimeoutMs = 15000,
   ) {}
+
+  setDefaultTimeoutMs(ms: number): void {
+    this.defaultTimeoutMs = ms;
+  }
 
   private ensureStarted(): Pick<ChildProcess, "on" | "write" | "end" | "kill"> {
     if (this.closed) {

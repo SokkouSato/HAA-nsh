@@ -1,6 +1,6 @@
 {
-  "name": "HAA Shell",
-  "id": "io.sokkousato.haa-shell",
+  "name": "HAA-nsh",
+  "id": "io.sokkousato.haa-nsh",
   "version": "0.1.0",
   "build": 1,
   "theme": {
@@ -87,6 +87,8 @@
         "HAA_WORKSPACE_ROOT",
         "HAA_ASSETS_DIR",
         "HAA_STANDALONE",
+        "HAA_BACKEND",
+        "HAA_NO_AGENT",
         "NUGET_PACKAGES",
         "DOTNET_CLI_HOME"
       ]

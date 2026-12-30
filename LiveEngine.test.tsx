@@ -1,6 +1,6 @@
 import process, { type ChildProcess } from "process";
 import { expect, open, test } from "nsh/test";
-import { resolveLiveLaunchConfig, type SpawnLike, SubprocessStdioTransport } from "./src/engine/transport";
+import { resolveAutoLaunchConfig, resolveLiveLaunchConfig, type SpawnLike, SubprocessStdioTransport } from "./src/engine/transport";
 
 function createFakeSpawn() {
   const sentLines: string[] = [];
@@ -143,6 +143,23 @@ test("SubprocessStdioTransport rejects calls on per-call timeout and resolveLive
   expect(
     resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live", HAA_STANDALONE: "1" })?.args,
   ).toEqual(["rpc-stdio", "--allow-run", "--standalone"]);
+  expect(
+    resolveLiveLaunchConfig({ HAA_SHELL_MODE: "live", HAA_BACKEND: "maa", HAA_NO_AGENT: "1" })?.args,
+  ).toEqual(["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent"]);
+
+  expect(resolveAutoLaunchConfig({})).toEqual({
+    command: "haa",
+    args: ["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent"],
+  });
+  expect(resolveAutoLaunchConfig({ HAA_SHELL_MODE: "demo" })).toBe(null);
+  expect(resolveAutoLaunchConfig({ HAA_SHELL_MODE: "live" })).toBe(null);
+  expect(resolveAutoLaunchConfig({ HAA_ENGINE_DLL: "C:/haa.dll" })).toBe(null);
+  expect(
+    resolveAutoLaunchConfig({ HAA_BACKEND: "dry-run", HAA_NO_AGENT: "0", HAA_STANDALONE: "1" }),
+  ).toEqual({
+    command: "haa",
+    args: ["rpc-stdio", "--allow-run", "--backend", "dry-run", "--standalone"],
+  });
 });
 
 test("connects to live HAA-engine over zero-port rpc-stdio on desktop host when HAA_SHELL_MODE=live", async () => {

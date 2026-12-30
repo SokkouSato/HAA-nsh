@@ -8,6 +8,7 @@ import {
 import {
   type EngineTransport,
   InMemoryDemoTransport,
+  resolveAutoLaunchConfig,
   resolveLiveLaunchConfig,
   SubprocessStdioTransport,
 } from "./transport";
@@ -45,6 +46,8 @@ export interface AppliedSupportPreset {
 let transport: EngineTransport | null = null;
 let pollActive = false;
 let storeEpoch = 0;
+let autoProbePending = false;
+let autoFallbackCompleted = false;
 let eventsReadChain: Promise<unknown> = Promise.resolve();
 
 function isTerminalRunState(state?: string | null): boolean {
@@ -54,7 +57,21 @@ function isTerminalRunState(state?: string | null): boolean {
 function getTransport(): EngineTransport {
   if (transport) return transport;
   const liveCfg = resolveLiveLaunchConfig();
-  transport = liveCfg ? new SubprocessStdioTransport(liveCfg) : new InMemoryDemoTransport();
+  if (liveCfg) {
+    autoProbePending = false;
+    transport = new SubprocessStdioTransport(liveCfg);
+    return transport;
+  }
+  if (!autoFallbackCompleted) {
+    const autoCfg = resolveAutoLaunchConfig();
+    if (autoCfg) {
+      autoProbePending = true;
+      transport = new SubprocessStdioTransport(autoCfg, undefined, 4000);
+      return transport;
+    }
+  }
+  autoProbePending = false;
+  transport = new InMemoryDemoTransport();
   return transport;
 }
 
@@ -466,13 +483,34 @@ function serializedReadEvents(
 }
 
 export async function refreshAll(): Promise<void> {
-  const t = getTransport();
+  let t = getTransport();
   const epoch = storeEpoch;
   transportModeSig.set(t.mode);
   errorSig.set(null);
   busySig.set(true);
   try {
-    const ping = await t.ping();
+    let ping;
+    try {
+      ping = await t.ping();
+      if (autoProbePending) {
+        autoProbePending = false;
+        if (t instanceof SubprocessStdioTransport) {
+          t.setDefaultTimeoutMs(15000);
+        }
+      }
+    } catch (probeErr) {
+      if (!autoProbePending) {
+        throw probeErr;
+      }
+      if (epoch !== storeEpoch) return;
+      autoProbePending = false;
+      autoFallbackCompleted = true;
+      t.dispose();
+      t = new InMemoryDemoTransport();
+      transport = t;
+      transportModeSig.set("demo");
+      ping = await t.ping();
+    }
     if (epoch !== storeEpoch) return;
     connectedSig.set(ping.ok);
     const [cat, snap, diag, inv] = await Promise.all([
@@ -506,7 +544,7 @@ export async function refreshAll(): Promise<void> {
 }
 
 export async function pollEventsOnce(waitTimeoutMs = 5000): Promise<void> {
-  if (pollActive) return;
+  if (pollActive || autoProbePending || !connectedSig()) return;
   pollActive = true;
   try {
     await serializedReadEvents(100, waitTimeoutMs, storeEpoch);
@@ -689,6 +727,8 @@ export async function sendPlanToPreview(): Promise<void> {
 
 export function disposeStore(): void {
   storeEpoch++;
+  autoProbePending = false;
+  autoFallbackCompleted = false;
   if (transport) {
     transport.dispose();
     transport = null;
