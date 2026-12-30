@@ -6,12 +6,12 @@ export interface InputValidationResult {
 }
 
 const KNOWN_VERIFY_HINTS: Record<string, string> = {
-  "^([1-9]|1[0-5])$": "Must be an integer from 1 to 15.",
-  "^(0|[1-9]\\d*)$": "Must be a non-negative integer (0 or greater).",
-  "^[1-9]\\d*$": "Must be a positive integer (1 or greater).",
-  ".+\\.json$": "Must be a non-empty .json file path or name.",
-  "^(?!\\d+$).+$": "Must be non-empty and cannot consist of digits only.",
-  ".+": "Must not be empty.",
+  "^([1-9]|1[0-5])$": "须为 1 至 15 的整数",
+  "^(0|[1-9]\\d*)$": "须为非负整数",
+  "^[1-9]\\d*$": "须为正整数",
+  ".+\\.json$": "须为非空 .json 文件路径",
+  "^(?!\\d+$).+$": "不能为空且不能全为数字",
+  ".+": "不能为空",
 };
 
 const REQUIRED_INPUT_FIELDS = new Set<string>([
@@ -38,7 +38,7 @@ export function validateInputVerify(
 ): InputValidationResult {
   const required = isRequiredCatalogInputField(optName, fieldName);
   if (value.trim() === "" && required) {
-    return { valid: false, hint: "This field is required." };
+    return { valid: false, hint: "此项为必填" };
   }
   if (value === "" && (defaultValue ?? "") === "" && !required) {
     return { valid: true, hint: null };
@@ -46,7 +46,7 @@ export function validateInputVerify(
   if (!verify) {
     return { valid: true, hint: null };
   }
-  const knownHint = KNOWN_VERIFY_HINTS[verify] ?? `Must match pattern ${verify}`;
+  const knownHint = KNOWN_VERIFY_HINTS[verify] ?? `须匹配格式 ${verify}`;
   try {
     const regex = new RegExp(verify);
     if (!regex.test(value)) {
@@ -54,7 +54,7 @@ export function validateInputVerify(
     }
     return { valid: true, hint: null };
   } catch {
-    return { valid: false, hint: `Invalid verify pattern: ${verify}` };
+    return { valid: false, hint: `校验规则无效: ${verify}` };
   }
 }
 
@@ -78,24 +78,24 @@ export interface SupportRulePreset {
 export const SUPPORT_RULE_PRESETS: readonly SupportRulePreset[] = [
   {
     id: "balanced_friend",
-    label: "Balanced Friend Support",
-    description: "Prefer friend supports at level >= 80; stop after 3 runs or low AP.",
+    label: "均衡好友助战",
+    description: "优先选择好友助战",
     filter: "is_friend && level >= 80",
     score: "level * 2 + skill * 15 + is_friend * 100",
     stopCondition: "runs >= 3 || remaining_ap < 25",
   },
   {
     id: "high_bonus_event",
-    label: "Max Event Bonus",
-    description: "Filter supports by AR level >= 50 and skill >= 80; stop on target drops or 6 runs.",
+    label: "活动加成优先",
+    description: "优先活动加成",
     filter: "ar_lv >= 50 && skill >= 80",
     score: "ar_lv * 3 + sa_lv * 40 + level",
     stopCondition: 'drops["event_medal"] >= 500 || runs >= 6 || remaining_ap < 15',
   },
   {
     id: "fast_clear_atk",
-    label: "Fast Clear (Max ATK)",
-    description: "Require high ATK and SA level >= 2; stop on 1200s elapsed, 2 potions, or 5 runs.",
+    label: "高攻速刷",
+    description: "优先高攻输出",
     filter: "atk >= 12000 && sa_lv >= 2",
     score: "atk / 100 + sa_lv * 60 + skill * 20",
     stopCondition: "elapsed_sec >= 1200 || potions_used >= 2 || runs >= 5",

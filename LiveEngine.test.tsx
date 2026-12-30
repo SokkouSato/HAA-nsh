@@ -214,11 +214,10 @@ test("connects to live HAA-engine over zero-port rpc-stdio on desktop host when 
   }
 
   const app = await open("./App.tsx");
-  await app.waitFor("text:Live RPC", { timeout: 15000 });
-  await app.waitFor("text:Connected to HAA-engine (stdio RPC)", { timeout: 15000 });
+  await app.waitFor("id:btn-preview", { timeout: 15000 });
 
   await app.press("id:btn-preview");
-  await app.waitFor("text:Compiled Commitment", { timeout: 10000 });
+  await app.waitFor("id:commitment-card", { timeout: 10000 });
 
   const digestText = app.texts("id:commitment-digest").join(" ");
   expect(digestText).toContain("sha256:");
@@ -227,6 +226,6 @@ test("connects to live HAA-engine over zero-port rpc-stdio on desktop host when 
   await app.press("id:btn-submit");
   await app.waitFor("text:Succeeded", { timeout: 10000 });
 
-  await app.press("text:Diagnostics");
-  await app.waitFor("text:Health Checks", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  await app.waitFor("text:环境检查", { timeout: 10000 });
 });

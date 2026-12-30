@@ -28,7 +28,7 @@ import {
   taskSupportsFormation,
 } from "./types";
 
-export type ShellTab = "overview" | "tasks" | "planner" | "rules" | "diagnostics";
+export type ShellTab = "run" | "copilot" | "toolbox" | "settings";
 
 export interface VisibleOptionNode {
   name: string;
@@ -75,7 +75,7 @@ function getTransport(): EngineTransport {
   return transport;
 }
 
-const activeTabSig = signal<ShellTab>("overview");
+const activeTabSig = signal<ShellTab>("run");
 const transportModeSig = signal<"live" | "demo">("demo");
 const connectedSig = signal(false);
 const busySig = signal(false);
@@ -94,6 +94,60 @@ const selectedTaskSig = signal<string>("Combat.Entry");
 const optionChoicesSig = signal<Record<string, string>>({});
 const checkboxChoicesSig = signal<Record<string, string[]>>({});
 const inputValuesSig = signal<Record<string, string>>({});
+
+/**
+ * The draft queue: what will run, in order. Each item owns its own option
+ * values, so editing one never disturbs another. The signals above always
+ * mirror the selected item, which keeps the option editing code single.
+ */
+export interface DraftTask {
+  key: string;
+  entry: string;
+  enabled: boolean;
+  optionChoices: Record<string, string>;
+  checkboxChoices: Record<string, string[]>;
+  inputValues: Record<string, string>;
+}
+
+let draftKeySeed = 0;
+
+function newDraftKey(): string {
+  draftKeySeed += 1;
+  return `draft_${draftKeySeed}`;
+}
+
+function emptyDraft(entry: string): DraftTask {
+  return {
+    key: newDraftKey(),
+    entry,
+    enabled: true,
+    optionChoices: {},
+    checkboxChoices: {},
+    inputValues: {},
+  };
+}
+
+const queueSig = signal<DraftTask[]>([emptyDraft("Combat.Entry")]);
+const selectedKeySig = signal<string>("");
+
+/** The item being edited: the selected one, else the first in the queue. */
+function selectedDraft(): DraftTask | null {
+  const queue = queueSig();
+  if (queue.length === 0) return null;
+  const key = selectedKeySig();
+  return queue.find((item) => item.key === key) ?? queue[0];
+}
+
+/** Writes the selected item's values back through the change. */
+function patchSelected(patch: (item: DraftTask) => DraftTask): void {
+  const current = selectedDraft();
+  if (!current) return;
+  queueSig.update((queue) => queue.map((item) => (item.key === current.key ? patch(item) : item)));
+}
+
+/** The queue, in execution order. */
+export const draftQueue = () => queueSig();
+export const selectedDraftKey = () => selectedDraft()?.key ?? "";
 const allowPotionsSig = signal(false);
 const previewCommitmentSig = signal<CompiledCommitment | null>(null);
 const lastIntentIdSig = signal<string | null>(null);
@@ -124,10 +178,11 @@ export const catalogData = () => catalogSig();
 export const diagnosticsData = () => diagnosticsSig();
 export const inventoryItems = () => inventorySig();
 export const eventRecords = () => eventsSig();
-export const selectedTaskEntry = () => selectedTaskSig();
-export const optionChoices = () => optionChoicesSig();
-export const checkboxChoices = () => checkboxChoicesSig();
-export const inputValues = () => inputValuesSig();
+export const selectedTaskEntry = () => selectedDraft()?.entry ?? selectedTaskSig();
+export const optionChoices = () => selectedDraft()?.optionChoices ?? optionChoicesSig();
+export const checkboxChoices = () =>
+  selectedDraft()?.checkboxChoices ?? checkboxChoicesSig();
+export const inputValues = () => selectedDraft()?.inputValues ?? inputValuesSig();
 export const allowPotions = () => allowPotionsSig();
 export const previewCommitment = () => previewCommitmentSig();
 export const lastIntentId = () => lastIntentIdSig();
@@ -144,6 +199,18 @@ export const supportScoreExpr = () => supportScoreExprSig();
 export const stopConditionExpr = () => stopConditionExprSig();
 export const appliedSupportPreset = () => appliedSupportPresetSig();
 
+// Shell-level presentation state. The status bar reads it; no screen owns it.
+
+const busyLabelSig = signal("idle");
+
+/**
+ * What the shell is doing right now, or "idle". The status bar shows the
+ * connection state when idle and this while an action runs: the last finished
+ * action is not repeated anywhere, because the screen it changed already says
+ * what happened.
+ */
+export const busyLabel = () => busyLabelSig();
+
 export const supportFilterValidation = computed(() =>
   validateRuleExpression(supportFilterExprSig(), "filter"),
 );
@@ -153,6 +220,12 @@ export const supportScoreValidation = computed(() =>
 export const stopConditionValidation = computed(() =>
   validateRuleExpression(stopConditionExprSig(), "stop_condition"),
 );
+
+export const isRunActive = computed(() => {
+  const snap = stateSig();
+  const active = snap?.activeState ?? snap?.activeRun?.state;
+  return active === "Running" || active === "Pending";
+});
 
 export const hasOutcomeUnknown = computed(() => {
   const snap = stateSig();
@@ -165,24 +238,97 @@ export function setActiveTab(tab: ShellTab): void {
   activeTabSig.set(tab);
 }
 
-export function setSelectedTask(entry: string): void {
+/** Adds a task to the end of the queue and starts editing it. */
+export function addDraftTask(entry: string): void {
+  const item = emptyDraft(entry);
+  queueSig.update((queue) => [...queue, item]);
+  selectedKeySig.set(item.key);
   selectedTaskSig.set(entry);
   previewCommitmentSig.set(null);
 }
 
+export function selectDraftTask(key: string): void {
+  selectedKeySig.set(key);
+  const item = queueSig().find((entry) => entry.key === key);
+  if (item) selectedTaskSig.set(item.entry);
+}
+
+export function removeDraftTask(key: string): void {
+  const prev = queueSig();
+  const removedIdx = prev.findIndex((item) => item.key === key);
+  const next = prev.filter((item) => item.key !== key);
+  queueSig.set(next);
+  if (selectedKeySig() === key || !next.some((item) => item.key === selectedKeySig())) {
+    if (next.length === 0) {
+      selectedKeySig.set("");
+    } else {
+      const fallbackIdx = removedIdx < 0 ? 0 : Math.min(removedIdx, next.length - 1);
+      selectedKeySig.set(next[fallbackIdx].key);
+      selectedTaskSig.set(next[fallbackIdx].entry);
+    }
+  }
+  previewCommitmentSig.set(null);
+}
+
+/** Moves a task one step earlier (-1) or later (+1), keeping the selection. */
+export function moveDraftTask(key: string, delta: number): void {
+  queueSig.update((queue) => {
+    const index = queue.findIndex((item) => item.key === key);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= queue.length) return queue;
+    const next = [...queue];
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    return next;
+  });
+  previewCommitmentSig.set(null);
+}
+
+export function toggleDraftTaskEnabled(key: string): void {
+  queueSig.update((queue) =>
+    queue.map((item) => (item.key === key ? { ...item, enabled: !item.enabled } : item)),
+  );
+  previewCommitmentSig.set(null);
+}
+
+export function setAllDraftTasksEnabled(enabled: boolean): void {
+  queueSig.update((queue) => queue.map((item) => ({ ...item, enabled })));
+  previewCommitmentSig.set(null);
+}
+
+export function allDraftTasksEnabled(): boolean | "mixed" {
+  const queue = queueSig();
+  if (queue.length === 0) return false;
+  const enabledCount = queue.filter((item) => item.enabled).length;
+  if (enabledCount === 0) return false;
+  if (enabledCount === queue.length) return true;
+  return "mixed";
+}
+
+export function setSelectedTask(entry: string): void {
+  // Choosing an entry in the add field appends it; the queue is the draft.
+  addDraftTask(entry);
+}
+
 export function setOptionChoice(optionName: string, value: string): void {
-  optionChoicesSig.update((prev) => ({ ...prev, [optionName]: value }));
+  patchSelected((item) => ({
+    ...item,
+    optionChoices: { ...item.optionChoices, [optionName]: value },
+  }));
   previewCommitmentSig.set(null);
 }
 
 export function setCheckboxCases(optionName: string, cases: string[]): void {
-  checkboxChoicesSig.update((prev) => ({ ...prev, [optionName]: cases }));
+  patchSelected((item) => ({
+    ...item,
+    checkboxChoices: { ...item.checkboxChoices, [optionName]: cases },
+  }));
   previewCommitmentSig.set(null);
 }
 
 export function toggleCheckboxCase(optionName: string, caseName: string): void {
   const cat = catalogSig();
-  const current = resolveEffectiveCheckboxCases(cat, optionName, checkboxChoicesSig());
+  const current = resolveEffectiveCheckboxCases(cat, optionName, checkboxChoices());
   const exists = current.includes(caseName);
   const nextSet = new Set(exists ? current.filter((c) => c !== caseName) : [...current, caseName]);
   const ordered = (cat?.options[optionName]?.cases ?? [])
@@ -197,7 +343,10 @@ export function toggleCheckboxCase(optionName: string, caseName: string): void {
 
 export function setInputValue(optionName: string, fieldName: string, value: string): void {
   const key = `${optionName}.${fieldName}`;
-  inputValuesSig.update((prev) => ({ ...prev, [key]: value }));
+  patchSelected((item) => ({
+    ...item,
+    inputValues: { ...item.inputValues, [key]: value },
+  }));
   previewCommitmentSig.set(null);
 }
 
@@ -216,6 +365,10 @@ export function setInventoryFilter(query: string): void {
 }
 
 export function selectSupportPreset(presetId: string): void {
+  if (presetId === "custom") {
+    selectedPresetIdSig.set("custom");
+    return;
+  }
   const preset = SUPPORT_RULE_PRESETS.find((p) => p.id === presetId);
   if (!preset) return;
   selectedPresetIdSig.set(preset.id);
@@ -228,13 +381,25 @@ export function setRuleExpression(field: "filter" | "score" | "stop", value: str
   if (field === "filter") supportFilterExprSig.set(value);
   else if (field === "score") supportScoreExprSig.set(value);
   else stopConditionExprSig.set(value);
+
+  const filterTrim = supportFilterExprSig().trim();
+  const scoreTrim = supportScoreExprSig().trim();
+  const stopTrim = stopConditionExprSig().trim();
+  const matched = SUPPORT_RULE_PRESETS.find(
+    (p) =>
+      p.filter.trim() === filterTrim &&
+      p.score.trim() === scoreTrim &&
+      p.stopCondition.trim() === stopTrim,
+  );
+  selectedPresetIdSig.set(matched ? matched.id : "custom");
 }
 
 export function applySupportPresetToDraft(): boolean {
   const cat = catalogSig();
-  const taskSpec = cat?.tasks.find((t) => t.entry === selectedTaskSig()) ?? null;
+  const entry = selectedTaskEntry();
+  const taskSpec = cat?.tasks.find((t) => t.entry === entry) ?? null;
   if (!taskSupportsFormation(taskSpec)) {
-    errorSig.set("Selected task does not support formation/support presets.");
+    errorSig.set("当前任务不支持助战编队");
     return false;
   }
   if (
@@ -242,20 +407,20 @@ export function applySupportPresetToDraft(): boolean {
     !supportScoreValidation().valid ||
     !stopConditionValidation().valid
   ) {
-    errorSig.set("Fix rule syntax errors before applying the support preset.");
+    errorSig.set("请先修正规则语法错误");
     return false;
   }
-  const presetMeta = SUPPORT_RULE_PRESETS.find((p) => p.id === selectedPresetIdSig());
+  const presetId = selectedPresetIdSig();
+  const presetMeta = SUPPORT_RULE_PRESETS.find((p) => p.id === presetId);
   errorSig.set(null);
   appliedSupportPresetSig.set({
-    presetId: selectedPresetIdSig(),
-    label: presetMeta?.label ?? selectedPresetIdSig(),
+    presetId,
+    label: presetId === "custom" ? "自定义" : (presetMeta?.label ?? presetId),
     filter: supportFilterExprSig().trim(),
     score: supportScoreExprSig().trim(),
     stopCondition: stopConditionExprSig().trim(),
   });
   previewCommitmentSig.set(null);
-  statusTextSig.set(`Applied support preset '${selectedPresetIdSig()}' to ${selectedTaskSig()}`);
   return true;
 }
 
@@ -355,9 +520,9 @@ export function resolveVisibleOptions(
 
 export const hasInvalidVisibleInputs = computed(() => {
   const cat = catalogSig();
-  const taskSpec = cat?.tasks.find((t) => t.entry === selectedTaskSig()) ?? null;
-  const visible = resolveVisibleOptions(cat, taskSpec, optionChoicesSig(), checkboxChoicesSig());
-  const inVals = inputValuesSig();
+  const taskSpec = cat?.tasks.find((t) => t.entry === selectedTaskEntry()) ?? null;
+  const visible = resolveVisibleOptions(cat, taskSpec, optionChoices(), checkboxChoices());
+  const inVals = inputValues();
   for (const node of visible) {
     const spec = cat?.options[node.name];
     if (spec?.type !== "input") continue;
@@ -371,13 +536,12 @@ export const hasInvalidVisibleInputs = computed(() => {
   return false;
 });
 
-export function buildCurrentDraft(): RunDraft {
-  const entry = selectedTaskSig();
-  const cat = catalogSig();
-  const taskSpec = cat?.tasks.find((t) => t.entry === entry);
-  const choices = optionChoicesSig();
-  const cbChoices = checkboxChoicesSig();
-  const inVals = inputValuesSig();
+/** One queue item's options, in the shape the compiler expects. */
+function optionsForTask(cat: CatalogDescribeResult | null, item: DraftTask): Record<string, OptionValue> {
+  const taskSpec = cat?.tasks.find((t) => t.entry === item.entry);
+  const choices = item.optionChoices;
+  const cbChoices = item.checkboxChoices;
+  const inVals = item.inputValues;
   const options: Record<string, OptionValue> = {};
 
   const visible = resolveVisibleOptions(cat, taskSpec, choices, cbChoices);
@@ -424,8 +588,19 @@ export function buildCurrentDraft(): RunDraft {
     options["haa_support_preset"] = { value: appliedPreset.presetId };
   }
 
+  return options;
+}
+
+export function buildCurrentDraft(): RunDraft {
+  const cat = catalogSig();
+  const enabled = queueSig().filter((item) => item.enabled);
+  const tasks =
+    enabled.length > 0
+      ? enabled.map((item) => ({ taskEntry: item.entry, options: optionsForTask(cat, item) }))
+      : [];
+
   return {
-    tasks: [{ taskEntry: entry, options }],
+    tasks,
     budget: {
       maxSpentAp: 75,
       maxRuns: 3,
@@ -488,6 +663,7 @@ export async function refreshAll(): Promise<void> {
   transportModeSig.set(t.mode);
   errorSig.set(null);
   busySig.set(true);
+  busyLabelSig.set("Reading engine state");
   try {
     let ping;
     try {
@@ -540,6 +716,7 @@ export async function refreshAll(): Promise<void> {
     statusTextSig.set("Connection failed");
   } finally {
     busySig.set(false);
+    busyLabelSig.set("idle");
   }
 }
 
@@ -556,28 +733,39 @@ export async function pollEventsOnce(waitTimeoutMs = 5000): Promise<void> {
 }
 
 export async function previewDraft(customDraft?: RunDraft): Promise<void> {
+  if (!customDraft && queueSig().length === 0) {
+    previewCommitmentSig.set(null);
+    errorSig.set("请先向队列添加至少一个任务");
+    return;
+  }
+  if (!customDraft && queueSig().every((item) => !item.enabled)) {
+    previewCommitmentSig.set(null);
+    errorSig.set("请至少勾选一个任务");
+    return;
+  }
   if (!customDraft && hasInvalidVisibleInputs()) {
-    errorSig.set("Fix invalid task input fields before compiling preview.");
+    errorSig.set("请先修正标红字段");
     return;
   }
   const t = getTransport();
   errorSig.set(null);
   busySig.set(true);
+  busyLabelSig.set("Compiling preview");
   try {
     const draft = customDraft ?? buildCurrentDraft();
     const res = await t.preview(draft);
     if (res.ok && res.commitment) {
       previewCommitmentSig.set(res.commitment);
-      statusTextSig.set(`Preview compiled: ${res.commitment.contentDigest.slice(0, 18)}`);
     } else {
       previewCommitmentSig.set(null);
       const firstErr = res.errors[0];
-      errorSig.set(firstErr ? `${firstErr.code}: ${firstErr.message}` : "Preview compilation failed.");
+      errorSig.set(firstErr ? `${firstErr.code}: ${firstErr.message}` : "预览编译失败");
     }
   } catch (err) {
     errorSig.set(err instanceof Error ? err.message : String(err));
   } finally {
     busySig.set(false);
+    busyLabelSig.set("idle");
   }
 }
 
@@ -602,7 +790,6 @@ async function watchIntentUntilTerminal(intentId: string, epoch: number): Promis
       if (resolved) {
         lastIntentStateSig.set(resolved);
         if (isTerminalRunState(resolved)) {
-          statusTextSig.set(`Run ${intentId} ${resolved}`);
           return;
         }
       }
@@ -615,20 +802,20 @@ async function watchIntentUntilTerminal(intentId: string, epoch: number): Promis
 export async function submitPreviewedRun(): Promise<void> {
   const commitment = previewCommitmentSig();
   if (!commitment) {
-    errorSig.set("Compile a preview commitment before submitting.");
+    errorSig.set("请先预览确认后再开始");
     return;
   }
   const t = getTransport();
   const epoch = storeEpoch;
   errorSig.set(null);
   busySig.set(true);
+  busyLabelSig.set("Submitting commitment");
   try {
     const key = `shell_${Date.now()}_${commitment.previewId}`;
     const res = await t.submit(commitment.contentDigest, key);
     if (res.ok) {
       lastIntentIdSig.set(res.intentId ?? null);
       lastIntentStateSig.set(res.state ?? null);
-      statusTextSig.set(`Submitted ${res.intentId ?? ""} (${res.state ?? "Pending"})`);
       await serializedReadEvents(100, 0, epoch);
       if (res.intentId && !isTerminalRunState(res.state)) {
         void watchIntentUntilTerminal(res.intentId, epoch);
@@ -640,6 +827,7 @@ export async function submitPreviewedRun(): Promise<void> {
     errorSig.set(err instanceof Error ? err.message : String(err));
   } finally {
     busySig.set(false);
+    busyLabelSig.set("idle");
   }
 }
 
@@ -649,12 +837,12 @@ export async function cancelActiveRun(force: boolean): Promise<void> {
   if (!intentId) return;
   const t = getTransport();
   cancelBusySig.set(true);
+  busyLabelSig.set(force ? "Force stopping" : "Cancelling");
   errorSig.set(null);
   try {
     const res = await t.cancel(intentId, force);
     if (res.ok) {
       lastIntentStateSig.set(res.state ?? "Stopped");
-      statusTextSig.set(res.message ?? "Cancel requested.");
     } else {
       errorSig.set(`${res.errorCode ?? "CANCEL_FAILED"}: ${res.message ?? "Cancel failed."}`);
     }
@@ -662,6 +850,7 @@ export async function cancelActiveRun(force: boolean): Promise<void> {
     errorSig.set(err instanceof Error ? err.message : String(err));
   } finally {
     cancelBusySig.set(false);
+    busyLabelSig.set("idle");
   }
 }
 
@@ -669,6 +858,7 @@ export async function runApPlan(): Promise<void> {
   const t = getTransport();
   errorSig.set(null);
   busySig.set(true);
+  busyLabelSig.set("Computing AP plan");
   try {
     const currentAp = Math.max(0, Number.parseInt(planCurrentApSig(), 10) || 0);
     const maxAp = Math.max(1, Number.parseInt(planMaxApSig(), 10) || 120);
@@ -704,31 +894,35 @@ export async function runApPlan(): Promise<void> {
       horizonMinutes,
       allowPotions: allowPotionsSig(),
       stages,
-      languageCode: "en_us",
+      languageCode: "zh_cn",
     });
     planResultSig.set(res);
-    statusTextSig.set(`AP plan computed: ${res.totalSpentAp} AP across ${res.runs.length} stage(s)`);
   } catch (err) {
     errorSig.set(err instanceof Error ? err.message : String(err));
   } finally {
     busySig.set(false);
+    busyLabelSig.set("idle");
   }
 }
 
 export async function sendPlanToPreview(): Promise<void> {
   const draft = planResultSig()?.suggestedDraft;
   if (!draft) {
-    errorSig.set("No suggested draft available from the current AP plan.");
+    errorSig.set("当前方案没有可载入的草稿");
     return;
   }
   await previewDraft(draft);
-  setActiveTab("overview");
+  setActiveTab("run");
+}
+
+export function disposeShellUi(): void {
 }
 
 export function disposeStore(): void {
   storeEpoch++;
   autoProbePending = false;
   autoFallbackCompleted = false;
+  disposeShellUi();
   if (transport) {
     transport.dispose();
     transport = null;

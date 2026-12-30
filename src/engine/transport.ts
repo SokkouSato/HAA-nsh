@@ -308,7 +308,7 @@ export class InMemoryDemoTransport implements EngineTransport {
       eventType: "engine.ready",
       state: "Succeeded",
       reasonCode: "DEMO_MODE",
-      message: "Demo transport ready (connect live HAA-engine via HAA_SHELL_MODE=live).",
+      message: "离线演示模式已就绪",
       occurredAtUtc: "2026-12-29T05:00:00Z",
     },
     {
@@ -317,7 +317,7 @@ export class InMemoryDemoTransport implements EngineTransport {
       eventType: "run.completed",
       state: "Succeeded",
       reasonCode: "COMPLETED",
-      message: "Previous daily routine completed safely (0 premium spend).",
+      message: "上次日常执行完成",
       occurredAtUtc: "2026-12-29T05:10:00Z",
     },
   ];
@@ -340,10 +340,10 @@ export class InMemoryDemoTransport implements EngineTransport {
       installHash: "demo0000",
       pipeName: "HAA_ENGINE_DEMO",
       checks: [
-        { id: "engine.transport", category: "core", status: "ok", message: "Zero-port stdio RPC protocol ready (demo simulation)." },
-        { id: "native_agent.handlers", category: "native_agent", status: "ok", message: "17/17 native C# handlers declared (zero Python)." },
-        { id: "native_agent.tiny_ocr", category: "native_agent", status: "info", message: "TinyOCR diagnostics activate on live Windows runtime." },
-        { id: "maa.runtime", category: "maa", status: "info", message: "Offline preview mode active; set HAA_ENGINE_DLL for live execution." },
+        { id: "engine.transport", category: "core", status: "ok", message: "本地 stdio RPC 通道就绪" },
+        { id: "native_agent.handlers", category: "native_agent", status: "ok", message: "18/18 原生处理器已注册" },
+        { id: "native_agent.tiny_ocr", category: "native_agent", status: "info", message: "离线模式未加载本地文字模型" },
+        { id: "maa.runtime", category: "maa", status: "info", message: "当前为离线预览，未连接设备" },
       ],
     };
   }
@@ -356,8 +356,8 @@ export class InMemoryDemoTransport implements EngineTransport {
         {
           entry: "Combat.Entry",
           stableId: "daily_combat",
-          name: "Daily Combat",
-          label: "Daily Combat",
+          name: "日常作战",
+          label: "日常作战",
           options: ["choose_stage_AP", "challenge_goal", "select_team", "use_potion_prompt"],
           capabilities: {
             supportsFormation: true,
@@ -370,8 +370,8 @@ export class InMemoryDemoTransport implements EngineTransport {
         {
           entry: "Weekly.Entry",
           stableId: "weekly_mission",
-          name: "Weekly Missions",
-          label: "Weekly Missions",
+          name: "周常任务",
+          label: "周常任务",
           options: [],
           capabilities: {
             replacedHiddenOptions: [],
@@ -382,33 +382,33 @@ export class InMemoryDemoTransport implements EngineTransport {
         choose_stage_AP: {
           name: "choose_stage_AP",
           type: "select",
-          label: "Stage",
+          label: "关卡",
           defaultCase: "coin.n3",
           cases: [
-            { name: "coin.n3", label: "Coin Quest (AP 25)" },
-            { name: "exp.n3", label: "EXP Quest (AP 25)" },
-            { name: "event.daily", label: "Event Daily (AP 15)" },
+            { name: "coin.n3", label: "金币本 (AP 25)" },
+            { name: "exp.n3", label: "经验本 (AP 25)" },
+            { name: "event.daily", label: "活动日常 (AP 15)" },
           ],
         },
         challenge_goal: {
           name: "challenge_goal",
           type: "select",
-          label: "Goal",
+          label: "挑战目标",
           defaultCase: "count_3",
           cases: [
-            { name: "count_1", label: "1 Run" },
-            { name: "count_3", label: "3 Runs" },
-            { name: "exhaust_ap", label: "Natural AP Only" },
+            { name: "count_1", label: "1 次" },
+            { name: "count_3", label: "3 次" },
+            { name: "exhaust_ap", label: "仅自然体力" },
           ],
         },
         select_team: {
           name: "select_team",
           type: "input",
-          label: "Team Configuration",
+          label: "队伍编成",
           inputs: [
             {
               name: "team_id",
-              label: "Team Slot (1-15)",
+              label: "队伍编号 (1-15)",
               default: "1",
               pipelineType: "int",
               verify: "^([1-9]|1[0-5])$",
@@ -418,21 +418,21 @@ export class InMemoryDemoTransport implements EngineTransport {
         use_potion_prompt: {
           name: "use_potion_prompt",
           type: "switch",
-          label: "Allow Potion Prompt",
+          label: "体力药提示",
           defaultCase: "No",
           cases: [
-            { name: "Yes", label: "Yes", childOptions: ["potion_types"] },
-            { name: "No", label: "No" },
+            { name: "Yes", label: "是", childOptions: ["potion_types"] },
+            { name: "No", label: "否" },
           ],
         },
         potion_types: {
           name: "potion_types",
           type: "checkbox",
-          label: "Potion Types",
+          label: "体力药种类",
           defaultCases: ["mini"],
           cases: [
-            { name: "mini", label: "Mini Stamina Drink" },
-            { name: "half", label: "Half Stamina Drink" },
+            { name: "mini", label: "微体力药" },
+            { name: "half", label: "半体力药" },
           ],
         },
       },
@@ -473,9 +473,9 @@ export class InMemoryDemoTransport implements EngineTransport {
         {
           playerSpaceId: "default",
           items: [
-            { itemId: "potion_mini", name: "Mini Stamina Drink", category: "stamina", quantity: 42 },
-            { itemId: "potion_half", name: "Half Stamina Drink", category: "stamina", quantity: 18 },
-            { itemId: "coin_medal", name: "Event Medal", category: "event", quantity: 640 },
+            { itemId: "potion_mini", name: "微体力药", category: "体力", quantity: 42 },
+            { itemId: "potion_half", name: "半体力药", category: "体力", quantity: 18 },
+            { itemId: "coin_medal", name: "活动徽章", category: "活动", quantity: 640 },
           ],
         },
       ],
@@ -500,7 +500,7 @@ export class InMemoryDemoTransport implements EngineTransport {
       minutesToFullMax: missing * 8,
       runs:
         runs > 0
-          ? [{ stageId: "coin.n3", label: "Coin Quest (AP 25)", count: runs, apCost: cost }]
+          ? [{ stageId: "coin.n3", label: "金币本 (AP 25)", count: runs, apCost: cost }]
           : [],
       totalSpentAp: spent,
       expectedRemainingAp: estMin - spent,
