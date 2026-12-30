@@ -78,7 +78,8 @@ export function resolveLiveLaunchConfig(
   if (dll) {
     return { command: "dotnet", args: [dll, ...baseArgs] };
   }
-  return { command: "haa", args: baseArgs };
+  const bin = env.HAA_ENGINE_BIN && env.HAA_ENGINE_BIN.trim() !== "" ? env.HAA_ENGINE_BIN.trim() : "haa";
+  return { command: bin, args: baseArgs };
 }
 
 /** Resolves side-by-side auto-probe launch config for packaged desktop execution when HAA_SHELL_MODE is unset. */
@@ -102,7 +103,8 @@ export function resolveAutoLaunchConfig(
   if (env.HAA_ASSETS_DIR) {
     baseArgs.push("--assets", env.HAA_ASSETS_DIR);
   }
-  return { command: "haa", args: baseArgs };
+  const bin = env.HAA_ENGINE_BIN && env.HAA_ENGINE_BIN.trim() !== "" ? env.HAA_ENGINE_BIN.trim() : "haa-engine";
+  return { command: bin, args: baseArgs };
 }
 
 export type SpawnLike = (

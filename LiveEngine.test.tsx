@@ -148,7 +148,7 @@ test("SubprocessStdioTransport rejects calls on per-call timeout and resolveLive
   ).toEqual(["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent"]);
 
   expect(resolveAutoLaunchConfig({})).toEqual({
-    command: "haa",
+    command: "haa-engine",
     args: ["rpc-stdio", "--allow-run", "--backend", "maa", "--no-agent"],
   });
   expect(resolveAutoLaunchConfig({ HAA_SHELL_MODE: "demo" })).toBe(null);
@@ -157,9 +157,10 @@ test("SubprocessStdioTransport rejects calls on per-call timeout and resolveLive
   expect(
     resolveAutoLaunchConfig({ HAA_BACKEND: "dry-run", HAA_NO_AGENT: "0", HAA_STANDALONE: "1" }),
   ).toEqual({
-    command: "haa",
+    command: "haa-engine",
     args: ["rpc-stdio", "--allow-run", "--backend", "dry-run", "--standalone"],
   });
+  expect(resolveAutoLaunchConfig({ HAA_ENGINE_BIN: "haa" })?.command).toBe("haa");
 });
 
 test("connects to live HAA-engine over zero-port rpc-stdio on desktop host when HAA_SHELL_MODE=live", async () => {
